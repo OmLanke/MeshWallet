@@ -1,6 +1,7 @@
 import '../polyfills';
 import { useEffect } from 'react';
 import { Stack } from 'expo-router';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { initSchema } from '../src/db/schema';
 import { registerGatewayTask } from '../src/gateway/GatewaySync';
 import { hasKeys, getPublicKey, deriveAddress } from '../src/crypto/KeyManager';
@@ -39,11 +40,13 @@ export default function RootLayout() {
   }, []);
 
   return (
-    <Stack screenOptions={{ headerShown: false }}>
-      <Stack.Screen name="onboarding" />
-      <Stack.Screen name="(tabs)" />
-      <Stack.Screen name="pay" />
-      <Stack.Screen name="receive" />
-    </Stack>
+    <SafeAreaProvider>
+      <Stack screenOptions={{ headerShown: false }}>
+        <Stack.Screen name="onboarding" />
+        <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="pay" />
+        <Stack.Screen name="receive" />
+      </Stack>
+    </SafeAreaProvider>
   );
 }
