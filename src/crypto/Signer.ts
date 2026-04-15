@@ -13,7 +13,7 @@ export interface UnsignedTransaction {
 }
 
 export interface SignedTransaction extends UnsignedTransaction {
-  signature: string;
+  signature: string; // DER-encoded hex
   txId: string;
 }
 
@@ -29,8 +29,8 @@ export async function signTransaction(tx: UnsignedTransaction): Promise<SignedTr
   const serialized = serializeTx(tx);
   const msgHash = keccak_256(serialized);
 
-  const sigBytes = await secp.signAsync(msgHash, privKey);
-  const signature = bytesToHex(sigBytes as Uint8Array);
+  const sig = await secp.signAsync(msgHash, privKey);
+  const signature = sig.toDERHex();
   const txId = bytesToHex(msgHash);
 
   return { ...tx, signature, txId };
@@ -40,9 +40,9 @@ export function verifyTransaction(tx: SignedTransaction, publicKeyHex: string): 
   try {
     const serialized = serializeTx(tx);
     const msgHash = keccak_256(serialized);
-    const sigBytes = hexToBytes(tx.signature);
+    const sig = secp.Signature.fromDER(tx.signature);
     const pubKey = hexToBytes(publicKeyHex);
-    return secp.verify(sigBytes, msgHash, pubKey) as boolean;
+    return secp.verify(sig, msgHash, pubKey);
   } catch {
     return false;
   }

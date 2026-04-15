@@ -29,10 +29,11 @@ export async function relayPacket(
 
   // Store in relay buffer
   db.runSync(
-    `INSERT OR IGNORE INTO relay_buffer (packet_id, packet_bytes, created_at) VALUES (?, ?, ?)`,
+    `INSERT OR IGNORE INTO relay_buffer (packet_id, packet_bytes, received_at, ttl, forwarded) VALUES (?, ?, ?, ?, 0)`,
     updated.packetId,
     encodePacket(updated),
-    Date.now()
+    Date.now(),
+    updated.ttl
   );
 
   // Forward to all visible peers

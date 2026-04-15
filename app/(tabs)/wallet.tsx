@@ -1,52 +1,25 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, ScrollView } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { MaterialCommunityIcons, Ionicons } from '@expo/vector-icons';
 import { useWalletStore } from '../../src/store/walletStore';
+import { useMeshStore } from '../../src/store/meshStore';
 import { getRecentTransactions, StoredTransaction } from '../../src/db/TransactionRepo';
-
-const BG = '#0A0E1A';
-const CARD = '#141A2E';
-const CARD2 = '#1A2235';
-const BORDER = '#1E2D45';
-const BLUE = '#3B82F6';
-const ORANGE = '#F59E0B';
-const TEXT = '#FFFFFF';
-const TEXT2 = '#94A3B8';
-const TEXT3 = '#475569';
-const GREEN = '#10B981';
-const RED = '#EF4444';
-
-const TX_COLORS: Record<string, string> = {
-  QUEUED_LOCAL: TEXT3,
-  IN_MESH: ORANGE,
-  GATEWAY_RECEIVED: BLUE,
-  BROADCAST: BLUE,
-  CONFIRMED: GREEN,
-  FAILED: RED,
-};
-
-const TX_STATUS_LABEL: Record<string, string> = {
-  QUEUED_LOCAL: 'QUEUED LOCAL',
-  IN_MESH: 'MESH PENDING • BROADCAST SEARCHING...',
-  GATEWAY_RECEIVED: 'SYNCED • VERIFIED',
-  BROADCAST: 'SYNCED • VERIFIED',
-  CONFIRMED: 'SYNCED • VERIFIED BY NODES',
-  FAILED: 'FAILED',
-};
+import { Colors, Fonts, StatusColors, StatusLabels } from '../../constants/design';
 
 function TxRow({ tx, myAddress }: { tx: StoredTransaction; myAddress: string }) {
   const isOutgoing = tx.from === myAddress;
   const sign = isOutgoing ? '↗' : '↙';
-  const iconBg = isOutgoing ? '#1C1407' : CARD2;
-  const iconColor = isOutgoing ? ORANGE : BLUE;
+  const iconBg = isOutgoing ? Colors.orangeFill : Colors.blueFill;
+  const iconColor = isOutgoing ? Colors.orange : Colors.blueLight;
   const dateObj = new Date(tx.createdAt);
   const timeStr = dateObj.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false });
   const dateStr = dateObj.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }).toUpperCase();
   const shortId = `${tx.txId.slice(0, 4)}...${tx.txId.slice(-3)}`;
   const label = isOutgoing ? `Paid ${tx.amount} BTC` : `Received ${tx.amount} BTC`;
-  const statusColor = TX_COLORS[tx.status] ?? TEXT3;
-  const statusLabel = TX_STATUS_LABEL[tx.status] ?? tx.status;
+  const statusColor = StatusColors[tx.status] ?? Colors.textTertiary;
+  const statusLabel = StatusLabels[tx.status] ?? tx.status;
 
   return (
     <View style={styles.txRow}>
@@ -67,9 +40,9 @@ function TxRow({ tx, myAddress }: { tx: StoredTransaction; myAddress: string }) 
 
 function MiniBarChart() {
   const bars = [
-    { h: 40, c: BLUE }, { h: 55, c: BLUE }, { h: 35, c: BLUE },
-    { h: 70, c: ORANGE }, { h: 45, c: BLUE }, { h: 60, c: ORANGE },
-    { h: 30, c: BLUE }, { h: 50, c: BLUE },
+    { h: 40, c: Colors.blueLight }, { h: 55, c: Colors.blueLight }, { h: 35, c: Colors.blueLight },
+    { h: 70, c: Colors.orange },    { h: 45, c: Colors.blueLight }, { h: 60, c: Colors.orange },
+    { h: 30, c: Colors.blueLight }, { h: 50, c: Colors.blueLight },
   ];
   return (
     <View style={styles.chart}>
@@ -85,7 +58,7 @@ function MiniBarChart() {
         </View>
         <View style={{ alignItems: 'flex-end' }}>
           <Text style={styles.chartLabelTitle}>PACKET_LOSS</Text>
-          <Text style={[styles.chartLabelSub, { color: ORANGE }]}>0.002%</Text>
+          <Text style={[styles.chartLabelSub, { color: Colors.orange }]}>0.002%</Text>
         </View>
       </View>
     </View>
@@ -95,7 +68,16 @@ function MiniBarChart() {
 export default function WalletScreen() {
   const router = useRouter();
   const { address, balance, pendingOutgoing } = useWalletStore();
-  const recentTxs: StoredTransaction[] = address ? getRecentTransactions(address, 3) : [];
+  const { connectedPeers } = useMeshStore();
+  const [recentTxs, setRecentTxs] = useState<StoredTransaction[]>([]);
+
+  useEffect(() => {
+    if (address) {
+      setRecentTxs(getRecentTransactions(address, 3));
+    }
+  }, [address]);
+
+  const nodeCount = Math.max(connectedPeers.length, 0);
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -103,17 +85,17 @@ export default function WalletScreen() {
         {/* Header */}
         <View style={styles.header}>
           <View style={styles.headerLeft}>
-            <Text style={styles.headerIcon}>((•))</Text>
+            <MaterialCommunityIcons name="access-point-network" size={18} color={Colors.blueLight} />
             <Text style={styles.headerTitle}>VAULT_ARCHITECT</Text>
           </View>
-          <Text style={styles.headerMenu}>⊞</Text>
+          <MaterialCommunityIcons name="view-grid-outline" size={22} color={Colors.textSecondary} />
         </View>
 
         {/* Offline status banner */}
         <View style={styles.offlineBanner}>
           <View style={styles.offlineLeft}>
             <View style={styles.offlineAccent} />
-            <Text style={styles.offlineIcon}>((•))</Text>
+            <MaterialCommunityIcons name="access-point-network-off" size={18} color={Colors.textTertiary} />
             <View>
               <Text style={styles.offlineTitle}>OFFLINE - MESH MODE</Text>
               <Text style={styles.offlineSubtitle}>ACTIVE</Text>
@@ -121,7 +103,7 @@ export default function WalletScreen() {
           </View>
           <View style={styles.nodesChip}>
             <View style={styles.nodesDot} />
-            <Text style={styles.nodesText}>4 NODES{'\n'}NEARBY</Text>
+            <Text style={styles.nodesText}>{nodeCount} NODES{'\n'}NEARBY</Text>
           </View>
         </View>
 
@@ -131,7 +113,7 @@ export default function WalletScreen() {
           <View style={styles.balanceRow}>
             <Text style={styles.balanceAmount}>{balance || '0.000'} BTC</Text>
             <View style={styles.balanceWalletIcon}>
-              <Text style={styles.balanceWalletGlyph}>⬜</Text>
+              <MaterialCommunityIcons name="wallet-outline" size={24} color={Colors.textTertiary} />
             </View>
           </View>
           <Text style={styles.balanceUSD}>≈ $0.00 USD (Last Cached)</Text>
@@ -143,7 +125,8 @@ export default function WalletScreen() {
               style={styles.sendBtn}
               onPress={() => router.push('/(tabs)/send')}
             >
-              <Text style={styles.sendBtnText}>▶  SEND</Text>
+              <Ionicons name="arrow-up" size={14} color={Colors.textPrimary} />
+              <Text style={styles.sendBtnText}>SEND</Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={styles.receiveBtn}
@@ -167,7 +150,7 @@ export default function WalletScreen() {
           </View>
           <View style={styles.securityRow}>
             <Text style={styles.securityKey}>Air-Gap Status</Text>
-            <Text style={[styles.securityVal, { color: ORANGE }]}>ISOLATED</Text>
+            <Text style={[styles.securityVal, { color: Colors.orange }]}>ISOLATED</Text>
           </View>
           <View style={styles.syncRow}>
             <View style={styles.syncBarTrack}>
@@ -183,7 +166,7 @@ export default function WalletScreen() {
             <Text style={styles.activityTitle}>Recent Activity</Text>
             <Text style={styles.activitySub}>Localized ledger records</Text>
           </View>
-          <TouchableOpacity>
+          <TouchableOpacity onPress={() => router.push('/ledger')}>
             <Text style={styles.viewAllText}>VIEW ALL LEDGER</Text>
           </TouchableOpacity>
         </View>
@@ -200,108 +183,96 @@ export default function WalletScreen() {
 
         <MiniBarChart />
 
-        <View style={{ height: 20 }} />
+        <View style={{ height: 24 }} />
       </ScrollView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: BG },
+  safe: { flex: 1, backgroundColor: Colors.bg },
   scroll: { flex: 1 },
-  // Header
   header: {
     flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
     paddingHorizontal: 20, paddingTop: 12, paddingBottom: 12,
   },
   headerLeft: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  headerIcon: { color: BLUE, fontSize: 14, fontWeight: '700' },
-  headerTitle: { color: TEXT, fontSize: 15, fontWeight: '800', letterSpacing: 1.5 },
-  headerMenu: { color: TEXT2, fontSize: 18 },
-  // Offline banner
+  headerTitle: { ...Fonts.titleLg, color: Colors.textPrimary, letterSpacing: 1.5 },
   offlineBanner: {
     flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-    marginHorizontal: 16, marginBottom: 14, backgroundColor: CARD,
-    borderWidth: 1, borderColor: BORDER, borderRadius: 8,
-    paddingVertical: 12, paddingHorizontal: 10, overflow: 'hidden',
+    marginHorizontal: 16, marginBottom: 14, backgroundColor: Colors.card,
+    borderRadius: 8, paddingVertical: 12, paddingHorizontal: 14, overflow: 'hidden',
   },
   offlineLeft: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  offlineAccent: { position: 'absolute', left: -10, top: -20, bottom: -20, width: 3, backgroundColor: ORANGE },
-  offlineIcon: { color: TEXT3, fontSize: 13 },
-  offlineTitle: { color: TEXT, fontSize: 11, fontWeight: '800', letterSpacing: 0.5 },
-  offlineSubtitle: { color: ORANGE, fontSize: 10, fontWeight: '700', letterSpacing: 0.5 },
+  offlineAccent: { position: 'absolute', left: 0, top: 0, bottom: 0, width: 3, backgroundColor: Colors.orange },
+  offlineTitle: { ...Fonts.labelMd, color: Colors.textPrimary },
+  offlineSubtitle: { ...Fonts.labelSm, color: Colors.orange },
   nodesChip: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  nodesDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: ORANGE },
-  nodesText: { color: TEXT, fontSize: 10, fontWeight: '700', letterSpacing: 0.5, textAlign: 'right' },
-  // Balance card
+  nodesDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: Colors.orange },
+  nodesText: { ...Fonts.labelSm, color: Colors.textPrimary, textAlign: 'right' },
   balanceCard: {
-    marginHorizontal: 16, marginBottom: 14, backgroundColor: CARD,
-    borderWidth: 1, borderColor: BORDER, borderRadius: 10,
-    padding: 20,
+    marginHorizontal: 16, marginBottom: 14, backgroundColor: Colors.card,
+    borderRadius: 10, padding: 20,
   },
-  balanceLabel: { color: TEXT2, fontSize: 10, fontWeight: '600', letterSpacing: 1.5, marginBottom: 8 },
+  balanceLabel: { ...Fonts.labelMd, color: Colors.textSecondary, marginBottom: 8 },
   balanceRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
-  balanceAmount: { color: TEXT, fontSize: 34, fontWeight: '900', letterSpacing: -0.5, lineHeight: 40 },
+  balanceAmount: { ...Fonts.displayLg, color: Colors.textPrimary },
   balanceWalletIcon: {
-    width: 44, height: 44, backgroundColor: CARD2,
+    width: 44, height: 44, backgroundColor: Colors.card2,
     borderRadius: 10, justifyContent: 'center', alignItems: 'center',
   },
-  balanceWalletGlyph: { color: TEXT3, fontSize: 20 },
-  balanceUSD: { color: TEXT2, fontSize: 12, marginTop: 4, marginBottom: 16 },
-  pendingText: { color: ORANGE, fontSize: 11, fontWeight: '700', marginBottom: 12 },
+  balanceUSD: { ...Fonts.bodyMd, color: Colors.textSecondary, marginTop: 4, marginBottom: 16 },
+  pendingText: { ...Fonts.labelMd, color: Colors.orange, marginBottom: 12 },
   balanceActions: { flexDirection: 'row', gap: 10 },
-  sendBtn: { flex: 1, backgroundColor: BLUE, paddingVertical: 14, borderRadius: 6, alignItems: 'center' },
-  sendBtnText: { color: TEXT, fontSize: 13, fontWeight: '800', letterSpacing: 1.5 },
+  sendBtn: {
+    flex: 1, backgroundColor: Colors.blue, paddingVertical: 14, borderRadius: 6,
+    alignItems: 'center', flexDirection: 'row', justifyContent: 'center', gap: 6,
+  },
+  sendBtnText: { ...Fonts.labelLg, color: Colors.textPrimary, letterSpacing: 1.5 },
   receiveBtn: {
     flex: 1, paddingVertical: 14, borderRadius: 6, alignItems: 'center',
-    borderWidth: 1.5, borderColor: BORDER,
+    backgroundColor: Colors.card2,
   },
-  receiveBtnText: { color: TEXT, fontSize: 13, fontWeight: '800', letterSpacing: 1.5 },
-  // Cards
+  receiveBtnText: { ...Fonts.labelLg, color: Colors.textPrimary, letterSpacing: 1.5 },
   card: {
-    marginHorizontal: 16, marginBottom: 14, backgroundColor: CARD,
-    borderWidth: 1, borderColor: BORDER, borderRadius: 10, padding: 16,
+    marginHorizontal: 16, marginBottom: 14, backgroundColor: Colors.card,
+    borderRadius: 10, padding: 16,
   },
-  cardSectionLabel: { color: TEXT3, fontSize: 9, fontWeight: '700', letterSpacing: 1.5, marginBottom: 12 },
-  // Security
+  cardSectionLabel: { ...Fonts.labelSm, color: Colors.textTertiary, marginBottom: 12 },
   securityRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 10 },
-  securityKey: { color: TEXT2, fontSize: 13 },
-  securityVal: { color: TEXT, fontSize: 13, fontWeight: '700' },
+  securityKey: { ...Fonts.bodyMd, color: Colors.textSecondary },
+  securityVal: { ...Fonts.labelLg, color: Colors.textPrimary },
   syncRow: { marginTop: 4, marginBottom: 4 },
-  syncBarTrack: { height: 3, backgroundColor: BORDER, borderRadius: 2, overflow: 'hidden' },
-  syncBarFill: { height: '100%', backgroundColor: BLUE, borderRadius: 2 },
-  syncLabel: { color: TEXT3, fontSize: 10, fontWeight: '600', letterSpacing: 0.5, marginTop: 4 },
-  // Activity
+  syncBarTrack: { height: 3, backgroundColor: Colors.card3, borderRadius: 2, overflow: 'hidden' },
+  syncBarFill: { height: '100%', backgroundColor: Colors.blueLight, borderRadius: 2 },
+  syncLabel: { ...Fonts.labelSm, color: Colors.textTertiary, marginTop: 4 },
   activityHeader: {
     flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end',
     marginHorizontal: 16, marginBottom: 12,
   },
-  activityTitle: { color: TEXT, fontSize: 16, fontWeight: '800' },
-  activitySub: { color: TEXT2, fontSize: 11, marginTop: 2 },
-  viewAllText: { color: BLUE, fontSize: 10, fontWeight: '700', letterSpacing: 1 },
-  emptyText: { color: TEXT3, fontSize: 12, textAlign: 'center', paddingVertical: 12 },
-  // TxRow
+  activityTitle: { ...Fonts.headlineMd, color: Colors.textPrimary },
+  activitySub: { ...Fonts.bodySm, color: Colors.textSecondary, marginTop: 2 },
+  viewAllText: { ...Fonts.labelSm, color: Colors.blueLight, letterSpacing: 1 },
+  emptyText: { ...Fonts.bodyMd, color: Colors.textTertiary, textAlign: 'center', paddingVertical: 12 },
   txRow: {
     flexDirection: 'row', alignItems: 'center', gap: 12,
-    marginHorizontal: 16, marginBottom: 10, backgroundColor: CARD,
-    borderWidth: 1, borderColor: BORDER, borderRadius: 10, padding: 14,
+    marginHorizontal: 16, marginBottom: 8, backgroundColor: Colors.card,
+    borderRadius: 10, padding: 14,
   },
   txIcon: { width: 44, height: 44, borderRadius: 10, justifyContent: 'center', alignItems: 'center' },
   txIconText: { fontSize: 18, fontWeight: '700' },
   txBody: { flex: 1 },
-  txLabel: { color: TEXT, fontSize: 14, fontWeight: '700', marginBottom: 3 },
-  txStatus: { fontSize: 10, fontWeight: '600', letterSpacing: 0.3 },
+  txLabel: { ...Fonts.titleLg, color: Colors.textPrimary, marginBottom: 3 },
+  txStatus: { ...Fonts.labelSm, letterSpacing: 0.3 },
   txMeta: { alignItems: 'flex-end' },
-  txTime: { color: TEXT2, fontSize: 10, marginBottom: 2 },
-  txId: { color: TEXT3, fontSize: 10 },
-  // Chart
+  txTime: { ...Fonts.mono, color: Colors.textSecondary, marginBottom: 2 },
+  txId: { ...Fonts.mono, color: Colors.textTertiary },
   chart: {
-    marginHorizontal: 16, backgroundColor: CARD,
-    borderWidth: 1, borderColor: BORDER, borderRadius: 10, padding: 16,
+    marginHorizontal: 16, backgroundColor: Colors.card, borderRadius: 10, padding: 16,
   },
   chartBars: { flexDirection: 'row', alignItems: 'flex-end', gap: 5, height: 80, marginBottom: 10 },
-  bar: { flex: 1, borderRadius: 2, minHeight: 8 },
+  bar: { flex: 1, borderRadius: 2, minHeight: 8, opacity: 0.85 },
   chartLabels: { flexDirection: 'row', justifyContent: 'space-between' },
-  chartLabelTitle: { color: TEXT3, fontSize: 10, fontWeight: '600', letterSpacing: 0.8 },
-  chartLabelSub: { color: TEXT2, fontSize: 11, fontWeight: '700', marginTop: 2 },
+  chartLabelTitle: { ...Fonts.labelSm, color: Colors.textTertiary },
+  chartLabelSub: { ...Fonts.labelLg, color: Colors.textSecondary, marginTop: 2 },
 });

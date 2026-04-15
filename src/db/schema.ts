@@ -21,7 +21,8 @@ export function initSchema() {
     CREATE TABLE IF NOT EXISTS relay_buffer (
       packet_id TEXT PRIMARY KEY,
       packet_bytes TEXT NOT NULL,
-      created_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+      received_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+      ttl INTEGER NOT NULL DEFAULT 12,
       forwarded INTEGER NOT NULL DEFAULT 0
     );
 

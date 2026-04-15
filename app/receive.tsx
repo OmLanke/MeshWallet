@@ -1,44 +1,51 @@
-import { useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Switch, ScrollView } from 'react-native';
+import { useState, useCallback } from 'react';
+import { View, Text, TouchableOpacity, StyleSheet, Switch, ScrollView, Share } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
+import QRCode from 'react-native-qrcode-svg';
 import { useWalletStore } from '../src/store/walletStore';
-import { startScanning, stopScanning } from '../src/ble/BLEManager';
-import { decodePacket } from '../src/ble/PacketCodec';
+import { startScanning, stopScanning, startAdvertising, stopAdvertising } from '../src/ble/BLEManager';
 import { useBump } from '../src/hooks/useBump';
-
-const BG = '#0A0E1A';
-const CARD = '#141A2E';
-const CARD2 = '#1A2235';
-const BORDER = '#1E2D45';
-const BLUE = '#3B82F6';
-const ORANGE = '#F59E0B';
-const TEXT = '#FFFFFF';
-const TEXT2 = '#94A3B8';
-const TEXT3 = '#475569';
-const GREEN = '#10B981';
+import { Colors, Fonts, Radius, Spacing } from '../constants/design';
 
 export default function ReceiveScreen() {
   const router = useRouter();
   const { address, publicKey } = useWalletStore();
   const [bumping, setBumping] = useState(false);
-  const [incomingAmount, setIncomingAmount] = useState<string | null>(null);
+  const [incomingMsg, setIncomingMsg] = useState<string | null>(null);
 
-  useBump(() => {
+  // When bump is detected, start BLE Central scan to receive packet
+  useBump(useCallback(() => {
     if (!bumping) return;
     startScanning((packet) => {
       if (packet.recipientPubKey === publicKey) {
         stopScanning();
-        setIncomingAmount('Payment incoming — queued for broadcast');
+        setIncomingMsg('Payment incoming — queued for broadcast');
       }
     });
-  }, bumping);
+  }, [bumping, publicKey]), bumping);
 
-  function toggleBumping(val: boolean) {
+  async function toggleBumping(val: boolean) {
     setBumping(val);
-    if (!val) {
+    if (val) {
+      // Start BLE Peripheral so senders can discover us
+      await startAdvertising(null, () => {
+        // Packets written by sender are handled by MeshRouter via useMesh
+      });
+    } else {
+      await stopAdvertising();
       stopScanning();
-      setIncomingAmount(null);
+      setIncomingMsg(null);
+    }
+  }
+
+  async function handleShare() {
+    if (!address) return;
+    try {
+      await Share.share({ message: address });
+    } catch {
+      // user cancelled
     }
   }
 
@@ -46,137 +53,196 @@ export default function ReceiveScreen() {
     <SafeAreaView style={styles.safe} edges={['top']}>
       {/* Header */}
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
-          <Text style={styles.backBtnText}>‹ BACK</Text>
+        <TouchableOpacity onPress={() => router.back()} style={styles.backBtn} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+          <Ionicons name="chevron-back" size={20} color={Colors.blueLight} />
+          <Text style={styles.backBtnText}>BACK</Text>
         </TouchableOpacity>
         <View style={styles.headerCenter}>
-          <Text style={styles.headerIcon}>((•))</Text>
+          <Text style={styles.headerSignal}>((•))</Text>
           <Text style={styles.headerTitle}>VAULT_ARCHITECT</Text>
         </View>
-        <View style={{ width: 60 }} />
+        <View style={{ width: 70 }} />
       </View>
 
       <ScrollView style={styles.scroll} showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
-        <Text style={styles.statusLabel}>STATUS: RECEIVE MODE</Text>
+        <Text style={styles.overlineLabel}>STATUS: RECEIVE MODE</Text>
         <Text style={styles.pageTitle}>RECEIVE</Text>
 
-        {/* Address card */}
+        {/* Address + QR card */}
         <View style={styles.card}>
           <Text style={styles.cardLabel}>WALLET ADDRESS</Text>
-          <Text style={styles.addressText}>{address ?? '—'}</Text>
-          {/* QR placeholder */}
-          <View style={styles.qrBox}>
-            <Text style={styles.qrText}>▒▒▒▒▒▒▒▒▒▒▒{'\n'}▒ QR CODE ▒{'\n'}▒▒▒▒▒▒▒▒▒▒▒</Text>
-            <Text style={styles.qrNote}>Install expo-barcode-scanner for QR render</Text>
+
+          {/* QR Code */}
+          <View style={styles.qrWrapper}>
+            {address ? (
+              <View style={styles.qrBox}>
+                <QRCode
+                  value={address}
+                  size={180}
+                  color={Colors.textPrimary}
+                  backgroundColor={Colors.card2}
+                />
+              </View>
+            ) : (
+              <View style={[styles.qrBox, styles.qrPlaceholder]}>
+                <Ionicons name="qr-code" size={60} color={Colors.textTertiary} />
+                <Text style={styles.qrPlaceholderText}>Generating address…</Text>
+              </View>
+            )}
           </View>
+
+          {/* Full address */}
+          <View style={styles.addressBox}>
+            <Text style={styles.addressText} selectable>{address ?? '—'}</Text>
+          </View>
+
+          {/* Share button */}
+          <TouchableOpacity style={styles.shareBtn} onPress={handleShare}>
+            <Ionicons name="share-outline" size={16} color={Colors.blueLight} />
+            <Text style={styles.shareBtnText}>SHARE ADDRESS</Text>
+          </TouchableOpacity>
         </View>
 
-        {/* Bump receive toggle */}
+        {/* Bump Receive toggle */}
         <View style={styles.card}>
           <View style={styles.bumpRow}>
             <View style={styles.bumpIconBox}>
-              <Text style={styles.bumpIconText}>📳</Text>
+              <Ionicons name="phone-landscape" size={22} color={Colors.orange} />
             </View>
             <View style={styles.bumpInfo}>
               <Text style={styles.bumpTitle}>Bump Receive</Text>
               <Text style={styles.bumpDesc}>
-                Activates BLE peripheral mode and bump detection for incoming packets.
+                Activates BLE peripheral + bump detection for incoming packets.
               </Text>
             </View>
             <Switch
               value={bumping}
               onValueChange={toggleBumping}
-              trackColor={{ false: BORDER, true: BLUE }}
-              thumbColor={TEXT}
+              trackColor={{ false: Colors.card3, true: Colors.blue }}
+              thumbColor={Colors.textPrimary}
             />
           </View>
 
           {bumping && (
-            <View style={styles.scanningBox}>
-              <View style={styles.scanningDot} />
+            <View style={styles.listeningBanner}>
+              <View style={styles.listeningDot} />
               <View>
-                <Text style={styles.scanningTitle}>LISTENING FOR BUMP</Text>
-                <Text style={styles.scanningDesc}>BLE peripheral advertising • Bump detection active</Text>
+                <Text style={styles.listeningTitle}>LISTENING FOR BUMP</Text>
+                <Text style={styles.listeningDesc}>BLE peripheral advertising • Bump detection active</Text>
               </View>
             </View>
           )}
         </View>
 
         {/* Incoming notification */}
-        {incomingAmount && (
+        {incomingMsg && (
           <View style={styles.incomingCard}>
-            <Text style={styles.incomingIcon}>⚡</Text>
+            <View style={styles.incomingIconBox}>
+              <Ionicons name="flash" size={22} color={Colors.green} />
+            </View>
             <View>
               <Text style={styles.incomingTitle}>PAYMENT INCOMING</Text>
-              <Text style={styles.incomingDesc}>{incomingAmount}</Text>
+              <Text style={styles.incomingDesc}>{incomingMsg}</Text>
             </View>
           </View>
         )}
 
         {/* Encryption badge */}
         <View style={styles.encBadge}>
-          <Text style={styles.encText}>🛡  AES-256-GCM  •  END-TO-END ENCRYPTED</Text>
+          <Ionicons name="shield-checkmark" size={13} color={Colors.textTertiary} />
+          <Text style={styles.encText}>AES-256-GCM  •  END-TO-END ENCRYPTED</Text>
         </View>
+
+        <View style={{ height: 30 }} />
       </ScrollView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: BG },
+  safe: { flex: 1, backgroundColor: Colors.bg },
+
   header: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingHorizontal: 16, paddingVertical: 12,
+    paddingHorizontal: Spacing.lg, paddingVertical: 12,
   },
-  backBtn: { width: 60 },
-  backBtnText: { color: BLUE, fontSize: 15, fontWeight: '600' },
+  backBtn: { flexDirection: 'row', alignItems: 'center', gap: 2, width: 70 },
+  backBtnText: { ...Fonts.labelMd, color: Colors.blueLight },
   headerCenter: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  headerIcon: { color: BLUE, fontSize: 14, fontWeight: '700' },
-  headerTitle: { color: TEXT, fontSize: 13, fontWeight: '800', letterSpacing: 1.5 },
+  headerSignal: { color: Colors.blueLight, ...Fonts.labelMd },
+  headerTitle: { color: Colors.textPrimary, ...Fonts.headlineSm, letterSpacing: 1.5 },
+
   scroll: { flex: 1 },
-  content: { paddingHorizontal: 16, paddingBottom: 30 },
-  statusLabel: { color: BLUE, fontSize: 11, fontWeight: '700', letterSpacing: 1.5, marginBottom: 6 },
-  pageTitle: { color: TEXT, fontSize: 30, fontWeight: '900', letterSpacing: 1, marginBottom: 20 },
+  content: { paddingHorizontal: Spacing.lg, paddingBottom: 30 },
+
+  overlineLabel: { ...Fonts.labelMd, color: Colors.blueLight, marginBottom: 6 },
+  pageTitle: {
+    color: Colors.textPrimary, fontFamily: 'SpaceGrotesk_700Bold',
+    fontSize: 30, letterSpacing: 0.5, marginBottom: 20,
+  },
+
   card: {
-    backgroundColor: CARD, borderRadius: 12,
-    borderWidth: 1, borderColor: BORDER, padding: 16, marginBottom: 14,
+    backgroundColor: Colors.card, borderRadius: Radius.lg, padding: 16, marginBottom: 14,
   },
-  cardLabel: { color: TEXT3, fontSize: 10, fontWeight: '700', letterSpacing: 1.5, marginBottom: 10 },
-  addressText: { color: TEXT2, fontSize: 11, lineHeight: 18, marginBottom: 16 },
+  cardLabel: { ...Fonts.labelMd, color: Colors.textTertiary, marginBottom: 12 },
+
+  qrWrapper: { alignItems: 'center', marginBottom: 16 },
   qrBox: {
-    backgroundColor: CARD2, borderRadius: 10, borderWidth: 1, borderColor: BORDER,
-    padding: 20, alignItems: 'center', gap: 10,
+    backgroundColor: Colors.card2, borderRadius: Radius.md,
+    padding: 16,
   },
-  qrText: { color: TEXT3, fontSize: 13, textAlign: 'center', lineHeight: 20, fontFamily: 'monospace' },
-  qrNote: { color: TEXT3, fontSize: 10, textAlign: 'center' },
+  qrPlaceholder: {
+    width: 212, height: 212, alignItems: 'center', justifyContent: 'center', gap: 10,
+  },
+  qrPlaceholderText: { ...Fonts.bodyMd, color: Colors.textTertiary },
+
+  addressBox: {
+    backgroundColor: Colors.card2, borderRadius: Radius.sm, padding: 12, marginBottom: 12,
+  },
+  addressText: {
+    ...Fonts.mono, color: Colors.textSecondary,
+    lineHeight: 18, textAlign: 'center',
+  },
+
+  shareBtn: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+    gap: 8, paddingVertical: 12, backgroundColor: Colors.blueFill,
+    borderRadius: Radius.md,
+  },
+  shareBtnText: { ...Fonts.labelMd, color: Colors.blueLight },
+
   bumpRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   bumpIconBox: {
-    width: 44, height: 44, backgroundColor: CARD2, borderRadius: 10,
-    justifyContent: 'center', alignItems: 'center',
+    width: 44, height: 44, backgroundColor: Colors.orangeFill,
+    borderRadius: Radius.md, justifyContent: 'center', alignItems: 'center',
   },
-  bumpIconText: { fontSize: 22 },
   bumpInfo: { flex: 1 },
-  bumpTitle: { color: TEXT, fontSize: 14, fontWeight: '700', marginBottom: 3 },
-  bumpDesc: { color: TEXT3, fontSize: 11, lineHeight: 16 },
-  scanningBox: {
+  bumpTitle: { color: Colors.textPrimary, ...Fonts.titleLg, marginBottom: 3 },
+  bumpDesc: { ...Fonts.bodySm, color: Colors.textTertiary, lineHeight: 16 },
+
+  listeningBanner: {
     flexDirection: 'row', alignItems: 'center', gap: 12,
-    backgroundColor: '#0D1A2E', borderRadius: 8,
-    borderWidth: 1, borderColor: BLUE, padding: 12, marginTop: 14,
+    backgroundColor: Colors.blueFill, borderRadius: Radius.sm,
+    padding: 12, marginTop: 14,
   },
-  scanningDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: BLUE },
-  scanningTitle: { color: BLUE, fontSize: 11, fontWeight: '700', letterSpacing: 1, marginBottom: 2 },
-  scanningDesc: { color: TEXT2, fontSize: 10 },
+  listeningDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: Colors.blueLight },
+  listeningTitle: { ...Fonts.labelMd, color: Colors.blueLight, marginBottom: 2 },
+  listeningDesc: { ...Fonts.labelSm, color: Colors.textSecondary },
+
   incomingCard: {
     flexDirection: 'row', alignItems: 'center', gap: 14,
-    backgroundColor: '#0D2B20', borderRadius: 12,
-    borderWidth: 1, borderColor: GREEN, padding: 16, marginBottom: 14,
+    backgroundColor: Colors.greenFill, borderRadius: Radius.lg, padding: 16, marginBottom: 14,
   },
-  incomingIcon: { fontSize: 26 },
-  incomingTitle: { color: GREEN, fontSize: 12, fontWeight: '700', letterSpacing: 1, marginBottom: 4 },
-  incomingDesc: { color: TEXT2, fontSize: 12 },
+  incomingIconBox: {
+    width: 44, height: 44, backgroundColor: Colors.card2,
+    borderRadius: Radius.md, justifyContent: 'center', alignItems: 'center',
+  },
+  incomingTitle: { ...Fonts.labelMd, color: Colors.green, marginBottom: 4 },
+  incomingDesc: { ...Fonts.bodyMd, color: Colors.textSecondary },
+
   encBadge: {
-    backgroundColor: CARD2, borderRadius: 10, borderWidth: 1, borderColor: BORDER,
-    padding: 12, alignItems: 'center',
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
+    backgroundColor: Colors.card, borderRadius: Radius.md, padding: 12,
   },
-  encText: { color: TEXT3, fontSize: 10, fontWeight: '600', letterSpacing: 0.5 },
+  encText: { ...Fonts.labelSm, color: Colors.textTertiary },
 });

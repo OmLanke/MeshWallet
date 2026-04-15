@@ -1,23 +1,15 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { View, Text, Switch, TouchableOpacity, ScrollView, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useMeshStore } from '../../src/store/meshStore';
+import { Ionicons } from '@expo/vector-icons';
 import { useWalletStore } from '../../src/store/walletStore';
-
-const BG = '#0A0E1A';
-const CARD = '#141A2E';
-const CARD2 = '#1A2235';
-const BORDER = '#1E2D45';
-const BLUE = '#3B82F6';
-const ORANGE = '#F59E0B';
-const TEXT = '#FFFFFF';
-const TEXT2 = '#94A3B8';
-const TEXT3 = '#475569';
+import { db } from '../../src/db/schema';
+import { Colors, Fonts, Radius, Spacing } from '../../constants/design';
 
 function SettingsRow({
-  icon, title, description, right, onPress,
+  iconName, title, description, right, onPress,
 }: {
-  icon: string;
+  iconName: React.ComponentProps<typeof Ionicons>['name'];
   title: string;
   description?: string;
   right?: React.ReactNode;
@@ -30,58 +22,77 @@ function SettingsRow({
       activeOpacity={onPress ? 0.7 : 1}
     >
       <View style={styles.settingsRowIcon}>
-        <Text style={styles.settingsRowIconText}>{icon}</Text>
+        <Ionicons name={iconName} size={20} color={Colors.blueLight} />
       </View>
       <View style={styles.settingsRowBody}>
         <Text style={styles.settingsRowTitle}>{title}</Text>
-        {description && (
-          <Text style={styles.settingsRowDesc}>{description}</Text>
-        )}
+        {description && <Text style={styles.settingsRowDesc}>{description}</Text>}
       </View>
       {right && <View style={styles.settingsRowRight}>{right}</View>}
     </TouchableOpacity>
   );
 }
 
+function useSqliteRelayCount() {
+  const [count, setCount] = useState(0);
+
+  useEffect(() => {
+    function refresh() {
+      try {
+        const row = db.getFirstSync(
+          `SELECT COUNT(*) as cnt FROM relay_buffer WHERE forwarded = 0`
+        ) as { cnt: number } | null;
+        setCount(row?.cnt ?? 0);
+      } catch {
+        setCount(0);
+      }
+    }
+    refresh();
+    const timer = setInterval(refresh, 4000);
+    return () => clearInterval(timer);
+  }, []);
+
+  return count;
+}
+
 export default function SettingsScreen() {
   const [meshRelayEnabled, setMeshRelayEnabled] = useState(true);
   const [gatewaySync, setGatewaySync] = useState(true);
-  const { connectedPeers, relayBuffer } = useMeshStore();
   const { address } = useWalletStore();
-
-  const pendingPackets = relayBuffer.length;
-  const latency = 142;
+  const pendingPackets = useSqliteRelayCount();
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <ScrollView style={styles.scroll} showsVerticalScrollIndicator={false}>
+
         {/* Header */}
         <View style={styles.header}>
           <View style={styles.headerLeft}>
-            <Text style={styles.headerIcon}>((•))</Text>
+            <Text style={styles.headerSignal}>((•))</Text>
             <Text style={styles.headerTitle}>VAULT_ARCHITECT</Text>
           </View>
-          <Text style={styles.headerMenu}>⊞</Text>
         </View>
 
         {/* Page title */}
-        <View style={styles.pageTitleRow}>
-          <Text style={styles.pageSubLabel}>SIGNAL ARCHITECTURE</Text>
+        <View style={styles.pageTitleBlock}>
+          <Text style={styles.pageOver}>SIGNAL ARCHITECTURE</Text>
           <Text style={styles.pageTitle}>System_Protocol</Text>
-          <View style={styles.syncActiveBadge}>
-            <View style={styles.syncActiveDot} />
-            <Text style={styles.syncActiveText}>ASYNCHRONOUS SYNC ACTIVE</Text>
+          <View style={styles.syncBadge}>
+            <View style={styles.syncBadgeDot} />
+            <Text style={styles.syncBadgeText}>ASYNCHRONOUS SYNC ACTIVE</Text>
           </View>
         </View>
 
         {/* Queue Status */}
         <View style={[styles.card, styles.queueCard]}>
-          <View style={styles.queueAccent} />
+          <View style={styles.queueAccentBar} />
           <View style={{ flex: 1 }}>
             <Text style={styles.queueTitle}>Queue Status</Text>
-            <Text style={styles.queueLatency}>
-              Network latency:{' '}
-              <Text style={{ color: TEXT }}>{latency}ms</Text>
+            <Text style={styles.queueSub}>
+              Pending relay packets:{' '}
+              <Text style={{ color: Colors.textPrimary, fontFamily: 'SpaceGrotesk_700Bold' }}>
+                {pendingPackets}
+              </Text>
             </Text>
           </View>
           <View style={styles.queueCountBox}>
@@ -92,137 +103,139 @@ export default function SettingsScreen() {
 
         {/* Module Configuration */}
         <Text style={styles.moduleLabel}>MODULE CONFIGURATION</Text>
-
         <View style={styles.card}>
           <SettingsRow
-            icon="🔑"
+            iconName="key"
             title="Encryption Key Management"
-            description="Hardware-bound RSA-4096 clusters"
-            right={<Text style={styles.arrowChevron}>›</Text>}
+            description="Hardware-bound ECDSA secp256k1 keypair"
+            right={<Ionicons name="chevron-forward" size={18} color={Colors.textSecondary} />}
           />
-          <View style={styles.rowDivider} />
+          <View style={styles.rowSep} />
           <SettingsRow
-            icon="✦"
+            iconName="radio"
             title="Mesh Relay Mode"
-            description={meshRelayEnabled ? 'ENABLED • ON' : 'DISABLED • OFF'}
+            description={meshRelayEnabled ? 'ENABLED • RELAYING PACKETS' : 'DISABLED • OFF'}
             right={
               <Switch
                 value={meshRelayEnabled}
                 onValueChange={setMeshRelayEnabled}
-                trackColor={{ false: BORDER, true: BLUE }}
-                thumbColor={TEXT}
+                trackColor={{ false: Colors.card3, true: Colors.blue }}
+                thumbColor={Colors.textPrimary}
               />
             }
           />
-          <View style={styles.rowDivider} />
+          <View style={styles.rowSep} />
           <SettingsRow
-            icon="✓"
+            iconName="cloud-upload"
             title="Gateway Auto-Sync"
             description="Delta-encoding verification enabled"
             right={
               <Switch
                 value={gatewaySync}
                 onValueChange={setGatewaySync}
-                trackColor={{ false: BORDER, true: BLUE }}
-                thumbColor={TEXT}
+                trackColor={{ false: Colors.card3, true: Colors.blue }}
+                thumbColor={Colors.textPrimary}
               />
             }
           />
         </View>
 
-        {/* Manual sync unavailable */}
+        {/* Manual Sync (disabled) */}
         <View style={styles.manualSyncBtn}>
-          <Text style={styles.manualSyncIcon}>☁</Text>
+          <Ionicons name="cloud" size={16} color={Colors.textTertiary} />
           <Text style={styles.manualSyncText}>MANUAL SYNC UNAVAILABLE</Text>
         </View>
         <Text style={styles.airGapNote}>
           System currently in Air-Gapped mode. Connect to secure terminal to override.
         </Text>
 
-        {/* Build info */}
-        <View style={styles.buildInfo}>
-          <Text style={styles.buildLine}>BUILD_REF: 8492-X-SYNC</Text>
-          <Text style={styles.buildLine}>AUTH_PROTOCOL: SIG_LEVEL_4</Text>
-          <Text style={styles.buildLine}>CORE_TEMP: 32C</Text>
-          {address && (
-            <Text style={[styles.buildLine, { marginTop: 4 }]}>
-              ADDR: {address.slice(0, 8)}...{address.slice(-4)}
-            </Text>
-          )}
+        {/* Build Info */}
+        <View style={styles.buildCard}>
+          {[
+            ['BUILD_REF', '8492-X-SYNC'],
+            ['AUTH_PROTOCOL', 'SIG_LEVEL_4'],
+            ['CORE_TEMP', '32C'],
+            address ? ['ADDR', `${address.slice(0, 8)}...${address.slice(-4)}`] : null,
+          ].filter(Boolean).map(([key, val]) => (
+            <View key={key} style={styles.buildRow}>
+              <Text style={styles.buildKey}>{key}</Text>
+              <Text style={styles.buildVal}>{val}</Text>
+            </View>
+          ))}
         </View>
 
-        <View style={{ height: 24 }} />
+        <View style={{ height: 30 }} />
       </ScrollView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: BG },
+  safe: { flex: 1, backgroundColor: Colors.bg },
   scroll: { flex: 1 },
+
   header: {
-    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-    paddingHorizontal: 20, paddingTop: 12, paddingBottom: 12,
+    flexDirection: 'row', alignItems: 'center', gap: Spacing.sm,
+    paddingHorizontal: Spacing.lg, paddingTop: 12, paddingBottom: 8,
   },
-  headerLeft: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  headerIcon: { color: BLUE, fontSize: 14, fontWeight: '700' },
-  headerTitle: { color: TEXT, fontSize: 15, fontWeight: '800', letterSpacing: 1.5 },
-  headerMenu: { color: TEXT2, fontSize: 18 },
-  // Page title
-  pageTitleRow: { paddingHorizontal: 20, marginBottom: 20 },
-  pageSubLabel: { color: TEXT3, fontSize: 10, fontWeight: '700', letterSpacing: 1.5, marginBottom: 6 },
-  pageTitle: { color: TEXT, fontSize: 32, fontWeight: '900', marginBottom: 10 },
-  syncActiveBadge: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  syncActiveDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: ORANGE },
-  syncActiveText: { color: ORANGE, fontSize: 11, fontWeight: '700', letterSpacing: 0.5 },
-  // Cards
+  headerLeft: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
+  headerSignal: { color: Colors.blueLight, ...Fonts.labelMd },
+  headerTitle: { color: Colors.textPrimary, ...Fonts.headlineSm, letterSpacing: 1.5 },
+
+  pageTitleBlock: { paddingHorizontal: Spacing.lg, marginBottom: 20 },
+  pageOver: { ...Fonts.labelSm, color: Colors.textTertiary, marginBottom: 6 },
+  pageTitle: { color: Colors.textPrimary, fontFamily: 'SpaceGrotesk_700Bold', fontSize: 32, marginBottom: 10 },
+  syncBadge: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  syncBadgeDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: Colors.orange },
+  syncBadgeText: { ...Fonts.labelMd, color: Colors.orange },
+
   card: {
-    marginHorizontal: 16, marginBottom: 14, backgroundColor: CARD,
-    borderWidth: 1, borderColor: BORDER, borderRadius: 10, overflow: 'hidden',
+    marginHorizontal: Spacing.lg, marginBottom: 14, backgroundColor: Colors.card,
+    borderRadius: Radius.lg, overflow: 'hidden',
   },
-  // Queue card
   queueCard: { flexDirection: 'row', alignItems: 'center', padding: 18, gap: 12 },
-  queueAccent: { width: 4, position: 'absolute', left: 0, top: 0, bottom: 0, backgroundColor: ORANGE },
-  queueTitle: { color: TEXT, fontSize: 18, fontWeight: '800', marginBottom: 4 },
-  queueLatency: { color: TEXT3, fontSize: 12 },
+  queueAccentBar: {
+    position: 'absolute', left: 0, top: 0, bottom: 0, width: 4,
+    backgroundColor: Colors.orange,
+  },
+  queueTitle: { color: Colors.textPrimary, fontFamily: 'SpaceGrotesk_700Bold', fontSize: 18, marginBottom: 4 },
+  queueSub: { ...Fonts.bodyMd, color: Colors.textTertiary },
   queueCountBox: { alignItems: 'flex-end' },
-  queueCount: { color: ORANGE, fontSize: 40, fontWeight: '900', lineHeight: 44 },
-  queueCountLabel: { color: TEXT3, fontSize: 9, fontWeight: '700', letterSpacing: 1, textAlign: 'right' },
-  // Module label
+  queueCount: { color: Colors.orange, fontFamily: 'SpaceGrotesk_700Bold', fontSize: 40, lineHeight: 44 },
+  queueCountLabel: { ...Fonts.labelSm, color: Colors.textTertiary, textAlign: 'right' },
+
   moduleLabel: {
-    color: TEXT3, fontSize: 10, fontWeight: '700', letterSpacing: 1.5,
-    marginHorizontal: 16, marginBottom: 10,
+    ...Fonts.labelMd, color: Colors.textTertiary,
+    marginHorizontal: Spacing.lg, marginBottom: 10,
   },
-  // Settings row
-  settingsRow: {
-    flexDirection: 'row', alignItems: 'center', padding: 16, gap: 14,
-  },
+  settingsRow: { flexDirection: 'row', alignItems: 'center', padding: 16, gap: 14 },
   settingsRowIcon: {
-    width: 44, height: 44, backgroundColor: CARD2,
-    borderRadius: 10, justifyContent: 'center', alignItems: 'center',
+    width: 44, height: 44, backgroundColor: Colors.card2,
+    borderRadius: Radius.md, justifyContent: 'center', alignItems: 'center',
   },
-  settingsRowIconText: { fontSize: 20 },
   settingsRowBody: { flex: 1 },
-  settingsRowTitle: { color: TEXT, fontSize: 14, fontWeight: '700', marginBottom: 3 },
-  settingsRowDesc: { color: TEXT3, fontSize: 11 },
+  settingsRowTitle: { color: Colors.textPrimary, ...Fonts.titleLg, marginBottom: 3 },
+  settingsRowDesc: { ...Fonts.bodySm, color: Colors.textTertiary },
   settingsRowRight: { justifyContent: 'center' },
-  arrowChevron: { color: TEXT2, fontSize: 22, fontWeight: '300' },
-  rowDivider: { height: 1, backgroundColor: BORDER, marginLeft: 74 },
-  // Manual sync
+  rowSep: { height: 1, backgroundColor: Colors.card2, marginLeft: 74 },
+
   manualSyncBtn: {
-    marginHorizontal: 16, marginBottom: 8,
-    backgroundColor: CARD2, borderRadius: 10,
-    borderWidth: 1, borderColor: BORDER,
+    marginHorizontal: Spacing.lg, marginBottom: 8,
+    backgroundColor: Colors.card2, borderRadius: Radius.md,
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
     paddingVertical: 16, gap: 10, opacity: 0.5,
   },
-  manualSyncIcon: { color: TEXT3, fontSize: 16 },
-  manualSyncText: { color: TEXT3, fontSize: 12, fontWeight: '700', letterSpacing: 1 },
+  manualSyncText: { ...Fonts.labelMd, color: Colors.textTertiary },
   airGapNote: {
-    color: TEXT3, fontSize: 11, textAlign: 'center',
-    marginHorizontal: 20, marginBottom: 24, lineHeight: 16,
+    ...Fonts.bodySm, color: Colors.textTertiary, textAlign: 'center',
+    marginHorizontal: Spacing.lg, marginBottom: 24, lineHeight: 16,
   },
-  // Build info
-  buildInfo: { marginHorizontal: 20, gap: 3 },
-  buildLine: { color: TEXT3, fontSize: 10, fontFamily: 'monospace' },
+
+  buildCard: {
+    marginHorizontal: Spacing.lg, backgroundColor: Colors.card,
+    borderRadius: Radius.md, padding: 14, gap: 6,
+  },
+  buildRow: { flexDirection: 'row', justifyContent: 'space-between' },
+  buildKey: { ...Fonts.labelSm, color: Colors.textTertiary },
+  buildVal: { ...Fonts.mono, color: Colors.textTertiary },
 });

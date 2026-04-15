@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import {
   View, Text, TextInput, TouchableOpacity, StyleSheet,
-  Alert, ActivityIndicator, ScrollView,
+  Alert, ActivityIndicator, ScrollView, Animated,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
 import { useWalletStore } from '../../src/store/walletStore';
 import { signTransaction, UnsignedTransaction } from '../../src/crypto/Signer';
 import { addTransaction } from '../../src/db/TransactionRepo';
@@ -14,26 +15,59 @@ import { encryptToRecipient } from '../../src/crypto/Encryptor';
 import { MESH_DEFAULT_TTL } from '../../constants/ble';
 import { db } from '../../src/db/schema';
 import { encodePacket, MeshPacket } from '../../src/ble/PacketCodec';
-
-const BG = '#0A0E1A';
-const CARD = '#141A2E';
-const CARD2 = '#1A2235';
-const BORDER = '#1E2D45';
-const BLUE = '#3B82F6';
-const ORANGE = '#F59E0B';
-const TEXT = '#FFFFFF';
-const TEXT2 = '#94A3B8';
-const TEXT3 = '#475569';
-const GREEN = '#10B981';
+import { Colors, Fonts, Radius, Spacing } from '../../constants/design';
 
 type PayStep = 'input' | 'scanning' | 'confirm' | 'success';
+
+// Animated orange dashes between the two phones during scanning
+function PairingLine({ progress }: { progress: number }) {
+  const pulse = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, { toValue: 1, duration: 600, useNativeDriver: true }),
+        Animated.timing(pulse, { toValue: 0, duration: 600, useNativeDriver: true }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [pulse]);
+
+  const opacity = pulse.interpolate({ inputRange: [0, 1], outputRange: [0.3, 1] });
+
+  return (
+    <View style={pairingLineStyles.container}>
+      {[0, 1, 2, 3, 4].map(i => (
+        <Animated.View
+          key={i}
+          style={[
+            pairingLineStyles.dash,
+            {
+              opacity: i / 4 <= progress / 100 ? opacity : 0.1,
+              backgroundColor: i / 4 <= progress / 100 ? Colors.orange : Colors.border,
+            },
+          ]}
+        />
+      ))}
+    </View>
+  );
+}
+
+const pairingLineStyles = StyleSheet.create({
+  container: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+    gap: 5, width: 80,
+  },
+  dash: { width: 10, height: 3, borderRadius: 2 },
+});
 
 export default function SendScreen() {
   const { address, publicKey } = useWalletStore();
   const [btcAmount, setBtcAmount] = useState('');
-  const [to, setTo] = useState('');
   const [step, setStep] = useState<PayStep>('input');
   const [peerPubKey, setPeerPubKey] = useState('');
+  const [peerAddress, setPeerAddress] = useState('');
   const [loading, setLoading] = useState(false);
   const [scanProgress, setScanProgress] = useState(0);
 
@@ -51,6 +85,8 @@ export default function SendScreen() {
       setScanProgress(100);
       stopPairingMode();
       setPeerPubKey(pubKey);
+      // derive pseudo-address from first 20 bytes of pubKey
+      setPeerAddress('0x' + pubKey.slice(2, 42));
       setTimeout(() => setStep('confirm'), 400);
     }).catch(() => {
       clearInterval(interval);
@@ -72,7 +108,7 @@ export default function SendScreen() {
       const nonce = getNextNonce(address);
       const tx: UnsignedTransaction = {
         from: address,
-        to,
+        to: peerAddress || address,
         amount: btcAmount,
         nonce,
         chainId: DEFAULT_CHAIN_ID,
@@ -101,18 +137,20 @@ export default function SendScreen() {
       };
 
       db.runSync(
-        `INSERT OR IGNORE INTO relay_buffer (packet_id, packet_bytes, created_at) VALUES (?, ?, ?)`,
+        `INSERT OR IGNORE INTO relay_buffer (packet_id, packet_bytes, received_at, ttl, forwarded) VALUES (?, ?, ?, ?, 0)`,
         packet.packetId,
         encodePacket(packet),
-        Date.now()
+        Date.now(),
+        packet.ttl
       );
 
       setStep('success');
       setTimeout(() => {
         setStep('input');
         setBtcAmount('');
-        setTo('');
-      }, 2000);
+        setPeerPubKey('');
+        setPeerAddress('');
+      }, 2500);
     } catch {
       Alert.alert('Error', 'Failed to sign or queue transaction.');
     } finally {
@@ -120,230 +158,243 @@ export default function SendScreen() {
     }
   }
 
+  // ── Success ────────────────────────────────────────────────────────────────
   if (step === 'success') {
     return (
       <SafeAreaView style={styles.safe} edges={['top']}>
         <View style={styles.successContainer}>
-          <View style={styles.successIcon}>
-            <Text style={styles.successIconText}>✓</Text>
+          <View style={styles.successIconRing}>
+            <Ionicons name="checkmark" size={36} color={Colors.green} />
           </View>
           <Text style={styles.successTitle}>TRANSACTION QUEUED</Text>
-          <Text style={styles.successSub}>Packet stored and entering mesh relay.</Text>
+          <Text style={styles.successSub}>Packet entering mesh relay network.</Text>
+          <View style={styles.successBadge}>
+            <View style={styles.successDot} />
+            <Text style={styles.successBadgeText}>MESH RELAY ACTIVE</Text>
+          </View>
         </View>
       </SafeAreaView>
     );
   }
 
+  // ── Confirm ────────────────────────────────────────────────────────────────
   if (step === 'confirm') {
+    const numericBtc = parseFloat(btcAmount) || 0;
+    const usdValue = (numericBtc * 78421.12).toFixed(2);
     return (
       <SafeAreaView style={styles.safe} edges={['top']}>
         <View style={styles.header}>
-          <View style={styles.headerLeft}>
-            <Text style={styles.headerIcon}>((•))</Text>
-            <Text style={styles.headerTitle}>VAULT_ARCHITECT</Text>
-          </View>
-          <Text style={styles.headerMenu}>⊞</Text>
+          <Text style={styles.headerSignal}>((•))</Text>
+          <Text style={styles.headerTitle}>VAULT_ARCHITECT</Text>
         </View>
         <ScrollView style={styles.scroll} contentContainerStyle={styles.confirmContent}>
-          <Text style={styles.statusLabel}>STATUS: CONFIRM TRANSACTION</Text>
+          <Text style={styles.overlineLabel}>STATUS: CONFIRM TRANSACTION</Text>
           <Text style={styles.pageTitle}>SEND PAYMENT</Text>
-          <View style={styles.confirmCard}>
-            <View style={styles.confirmRow}>
-              <Text style={styles.confirmKey}>RECIPIENT</Text>
-              <Text style={styles.confirmVal}>
-                {to ? `${to.slice(0, 8)}...${to.slice(-4)}` : '—'}
+
+          <View style={styles.peerFoundBanner}>
+            <View style={styles.peerFoundDot} />
+            <Text style={styles.peerFoundText}>PEER DEVICE HANDSHAKE COMPLETE</Text>
+          </View>
+
+          <View style={styles.detailCard}>
+            <View style={styles.detailRow}>
+              <Text style={styles.detailKey}>RECIPIENT</Text>
+              <Text style={styles.detailVal}>
+                {peerAddress ? `${peerAddress.slice(0, 8)}…${peerAddress.slice(-4)}` : '—'}
               </Text>
             </View>
-            <View style={styles.divider} />
-            <View style={styles.confirmRow}>
-              <Text style={styles.confirmKey}>AMOUNT</Text>
-              <Text style={[styles.confirmVal, { color: TEXT, fontSize: 18 }]}>{btcAmount || '0'} BTC</Text>
+            <View style={styles.detailSep} />
+            <View style={styles.detailRow}>
+              <Text style={styles.detailKey}>AMOUNT</Text>
+              <Text style={[styles.detailVal, styles.detailValLarge]}>{btcAmount || '0'} BTC</Text>
             </View>
-            <View style={styles.divider} />
-            <View style={styles.confirmRow}>
-              <Text style={styles.confirmKey}>PEER KEY</Text>
-              <Text style={styles.confirmVal}>
-                {peerPubKey ? `${peerPubKey.slice(0, 12)}...` : '—'}
+            <View style={styles.detailSep} />
+            <View style={styles.detailRow}>
+              <Text style={styles.detailKey}>USD EQUIV.</Text>
+              <Text style={[styles.detailVal, { color: Colors.textSecondary }]}>${usdValue}</Text>
+            </View>
+            <View style={styles.detailSep} />
+            <View style={styles.detailRow}>
+              <Text style={styles.detailKey}>NETWORK FEE</Text>
+              <Text style={[styles.detailVal, { color: Colors.orange }]}>~0.000042 BTC</Text>
+            </View>
+            <View style={styles.detailSep} />
+            <View style={styles.detailRow}>
+              <Text style={styles.detailKey}>ENCRYPTION</Text>
+              <Text style={[styles.detailVal, { color: Colors.blueLight }]}>AES-256-GCM</Text>
+            </View>
+            <View style={styles.detailSep} />
+            <View style={styles.detailRow}>
+              <Text style={styles.detailKey}>PEER KEY</Text>
+              <Text style={styles.detailVal}>
+                {peerPubKey ? `${peerPubKey.slice(0, 14)}…` : '—'}
               </Text>
-            </View>
-            <View style={styles.divider} />
-            <View style={styles.confirmRow}>
-              <Text style={styles.confirmKey}>NETWORK FEE</Text>
-              <Text style={[styles.confirmVal, { color: ORANGE }]}>~0.000042 BTC</Text>
             </View>
           </View>
+
           <TouchableOpacity
-            style={[styles.bumpBtn, loading && { opacity: 0.5 }]}
+            style={[styles.primaryBtn, loading && { opacity: 0.5 }]}
             onPress={handleConfirm}
             disabled={loading}
           >
             {loading
-              ? <ActivityIndicator color={TEXT} />
-              : <Text style={styles.bumpBtnText}>CONFIRM & BROADCAST</Text>
+              ? <ActivityIndicator color={Colors.textPrimary} />
+              : <>
+                  <Ionicons name="send" size={16} color={Colors.textPrimary} />
+                  <Text style={styles.primaryBtnText}>CONFIRM & BROADCAST</Text>
+                </>
             }
           </TouchableOpacity>
-          <TouchableOpacity style={styles.abortBtn} onPress={handleAbort}>
-            <Text style={styles.abortText}>CANCEL</Text>
+          <TouchableOpacity style={styles.ghostBtn} onPress={handleAbort}>
+            <Text style={styles.ghostBtnText}>CANCEL</Text>
           </TouchableOpacity>
         </ScrollView>
       </SafeAreaView>
     );
   }
 
+  // ── Scanning ───────────────────────────────────────────────────────────────
   if (step === 'scanning') {
     const progressClamped = Math.min(scanProgress, 100);
     return (
       <SafeAreaView style={styles.safe} edges={['top']}>
         <View style={styles.header}>
-          <View style={styles.headerLeft}>
-            <Text style={styles.headerIcon}>((•))</Text>
-            <Text style={styles.headerTitle}>VAULT_ARCHITECT</Text>
-          </View>
-          <Text style={styles.headerMenu}>⊞</Text>
+          <Text style={styles.headerSignal}>((•))</Text>
+          <Text style={styles.headerTitle}>VAULT_ARCHITECT</Text>
         </View>
         <ScrollView style={styles.scroll} contentContainerStyle={styles.scanContent}>
-          <View style={styles.scanStatusRow}>
-            <View style={styles.scanStatusBar} />
+
+          <View style={styles.scanTitleRow}>
+            <View style={styles.scanAccentBar} />
             <View>
-              <Text style={styles.statusLabel}>STATUS: PROTOCOL PENDING</Text>
+              <Text style={styles.overlineLabel}>STATUS: PROTOCOL PENDING</Text>
               <Text style={styles.pageTitle}>KINETIC PAIRING</Text>
             </View>
           </View>
 
-          {/* Two phones visual */}
-          <View style={styles.phonesContainer}>
-            <View style={styles.phonePair}>
-              <View style={styles.phone}>
-                <Text style={styles.phoneIcon}>🛡</Text>
+          {/* Two phones + animated orange line */}
+          <View style={styles.phonesCard}>
+            <View style={styles.phonePairRow}>
+              <View style={styles.phoneBox}>
+                <Ionicons name="shield-checkmark" size={32} color={Colors.blueLight} />
+                <Text style={styles.phoneBoxLabel}>THIS DEVICE</Text>
               </View>
-              <View style={styles.phoneDivider}>
-                <View style={styles.phoneDividerDot} />
-              </View>
-              <View style={styles.phone}>
-                <Text style={styles.phoneIcon}>⚡</Text>
+              <PairingLine progress={progressClamped} />
+              <View style={styles.phoneBox}>
+                <Ionicons name="phone-portrait" size={32} color={Colors.textTertiary} />
+                <Text style={styles.phoneBoxLabel}>PEER DEVICE</Text>
               </View>
             </View>
-            <View style={styles.progressBox}>
+            <View style={styles.progressSection}>
               <View style={styles.progressTopRow}>
-                <Text style={styles.progressLabel}>SCANNING FOR KINETIC SIGNAL...</Text>
+                <Text style={styles.progressLabel}>SCANNING FOR KINETIC SIGNAL</Text>
                 <Text style={styles.progressPct}>{progressClamped}%</Text>
               </View>
               <View style={styles.progressTrack}>
-                <View style={[styles.progressFill, { width: `${progressClamped}%` }]} />
+                <View style={[styles.progressFill, { width: `${progressClamped}%` as any }]} />
               </View>
             </View>
           </View>
 
-          {/* Action Required */}
+          {/* Action required */}
           <View style={styles.actionCard}>
             <View style={styles.actionIconBox}>
-              <Text style={styles.actionIconText}>📳</Text>
+              <Ionicons name="phone-landscape" size={24} color={Colors.orange} />
             </View>
             <View style={{ flex: 1 }}>
               <Text style={styles.actionTitle}>ACTION REQUIRED</Text>
               <Text style={styles.actionBody}>
-                Gently tap your device against the pairing terminal. Maintain physical contact until the handshake completes.
+                Gently tap your device against the peer terminal. Maintain contact until the handshake completes.
               </Text>
             </View>
           </View>
 
           <View style={styles.entropyRow}>
             <View style={styles.entropyItem}>
-              <View style={styles.entropyDotOrange} />
+              <View style={[styles.entDot, { backgroundColor: Colors.orange }]} />
               <Text style={styles.entropyText}>ENTROPY LEVEL: HIGH</Text>
             </View>
             <View style={styles.entropyItem}>
-              <View style={styles.entropyDotGrey} />
+              <View style={[styles.entDot, { backgroundColor: Colors.textTertiary }]} />
               <Text style={styles.entropyText}>PROTOCOL: SIG-ARCH-04</Text>
             </View>
           </View>
 
-          <View style={styles.addrChipRow}>
+          <View style={styles.addrRow}>
             <Text style={styles.addrChip}>
               {address ? `${address.slice(0, 6)}..${address.slice(-3)}` : '0x···'}
             </Text>
           </View>
 
-          <TouchableOpacity style={styles.abortBtn} onPress={handleAbort}>
-            <Text style={styles.abortText}>ABORT HANDSHAKE</Text>
+          <TouchableOpacity style={styles.ghostBtn} onPress={handleAbort}>
+            <Text style={styles.ghostBtnText}>ABORT HANDSHAKE</Text>
           </TouchableOpacity>
         </ScrollView>
       </SafeAreaView>
     );
   }
 
-  // Input state
+  // ── Input ──────────────────────────────────────────────────────────────────
   const numericBtc = parseFloat(btcAmount) || 0;
   const usdValue = (numericBtc * 78421.12).toFixed(2);
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.header}>
-        <View style={styles.headerLeft}>
-          <Text style={styles.headerIcon}>((•))</Text>
-          <Text style={styles.headerTitle}>VAULT_ARCHITECT</Text>
-        </View>
-        <Text style={styles.headerMenu}>⊞</Text>
+        <Text style={styles.headerSignal}>((•))</Text>
+        <Text style={styles.headerTitle}>VAULT_ARCHITECT</Text>
       </View>
 
       <ScrollView style={styles.scroll} contentContainerStyle={styles.inputContent} keyboardShouldPersistTaps="handled">
-        {/* Broadcast icon */}
-        <View style={styles.broadcastBox}>
-          <Text style={styles.broadcastIcon}>((•))</Text>
+        <View style={styles.broadcastIconBox}>
+          <Ionicons name="radio" size={28} color={Colors.blueLight} />
         </View>
 
-        <Text style={styles.statusLabel}>STATUS: PROTOCOL STANDBY</Text>
-        <Text style={styles.standbyHint}>Position devices and bump to initiate handshake.</Text>
+        <Text style={styles.overlineLabel}>STATUS: PROTOCOL STANDBY</Text>
+        <Text style={styles.standbyHint}>
+          Enter amount, then bump phones to pair and initiate.
+        </Text>
 
         <View style={styles.fieldsCard}>
-          <Text style={styles.fieldLabel}>RECIPIENT ADDRESS (OPTIONAL)</Text>
+          {/* VALUE field */}
+          <Text style={styles.fieldLabel}>VALUE (BTC)</Text>
           <View style={styles.inputWrap}>
             <TextInput
               style={styles.textInput}
-              value={to}
-              onChangeText={setTo}
-              placeholder="0x..."
-              placeholderTextColor={TEXT3}
-              autoCapitalize="none"
-              autoCorrect={false}
-            />
-          </View>
-
-          <Text style={[styles.fieldLabel, { marginTop: 16 }]}>VALUE (BTC)</Text>
-          <View style={styles.inputWrap}>
-            <TextInput
-              style={[styles.textInput, styles.amountInput]}
               value={btcAmount}
               onChangeText={setBtcAmount}
               placeholder="0.00000000"
-              placeholderTextColor={TEXT3}
+              placeholderTextColor={Colors.textTertiary}
               keyboardType="decimal-pad"
             />
             <Text style={styles.inputSuffix}>₿</Text>
           </View>
 
-          <Text style={[styles.fieldLabel, { marginTop: 16 }]}>EQUIVALENT (USD)</Text>
-          <View style={[styles.inputWrap, { backgroundColor: CARD2 }]}>
-            <Text style={[styles.textInput, { paddingVertical: 14, color: TEXT3 }]}>
+          {/* EQUIVALENT field */}
+          <Text style={[styles.fieldLabel, { marginTop: Spacing.md }]}>EQUIVALENT (USD)</Text>
+          <View style={[styles.inputWrap, { backgroundColor: Colors.card3 }]}>
+            <Text style={[styles.textInput, { color: Colors.textTertiary, paddingVertical: 14 }]}>
               {usdValue}
             </Text>
             <Text style={styles.inputSuffix}>$</Text>
           </View>
 
-          <TouchableOpacity style={styles.bumpBtn} onPress={handleReadyToBump}>
-            <Text style={styles.bumpIconText}>⚡</Text>
-            <Text style={styles.bumpBtnText}>READY TO BUMP</Text>
+          {/* Bump CTA */}
+          <TouchableOpacity style={styles.primaryBtn} onPress={handleReadyToBump}>
+            <Ionicons name="flash" size={16} color={Colors.textPrimary} />
+            <Text style={styles.primaryBtnText}>READY TO BUMP</Text>
           </TouchableOpacity>
 
+          {/* Fee row */}
           <View style={styles.feeRow}>
-            <Text style={styles.feeText}>
-              NETWORK FEE{'\n'}
-              <Text style={{ color: ORANGE }}>~0.000042 BTC</Text>
-            </Text>
-            <Text style={[styles.feeText, { textAlign: 'right' }]}>
-              ENCRYPTION{'\n'}
-              <Text style={{ color: BLUE }}>AES-256-GCM</Text>
-            </Text>
+            <View>
+              <Text style={styles.feeKey}>NETWORK FEE</Text>
+              <Text style={[styles.feeVal, { color: Colors.orange }]}>~0.000042 BTC</Text>
+            </View>
+            <View style={{ alignItems: 'flex-end' }}>
+              <Text style={styles.feeKey}>ENCRYPTION</Text>
+              <Text style={[styles.feeVal, { color: Colors.blueLight }]}>AES-256-GCM</Text>
+            </View>
           </View>
         </View>
       </ScrollView>
@@ -352,123 +403,138 @@ export default function SendScreen() {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: BG },
+  safe: { flex: 1, backgroundColor: Colors.bg },
   scroll: { flex: 1 },
+
   // Header
   header: {
-    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-    paddingHorizontal: 20, paddingTop: 12, paddingBottom: 12,
+    flexDirection: 'row', alignItems: 'center', gap: Spacing.sm,
+    paddingHorizontal: Spacing.lg, paddingTop: 12, paddingBottom: 12,
   },
-  headerLeft: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  headerIcon: { color: BLUE, fontSize: 14, fontWeight: '700' },
-  headerTitle: { color: TEXT, fontSize: 15, fontWeight: '800', letterSpacing: 1.5 },
-  headerMenu: { color: TEXT2, fontSize: 18 },
-  // Input state
-  inputContent: { paddingHorizontal: 20, paddingBottom: 30, alignItems: 'center' },
-  broadcastBox: {
-    width: 72, height: 72, backgroundColor: CARD2,
-    borderRadius: 16, justifyContent: 'center', alignItems: 'center',
-    borderWidth: 1, borderColor: BORDER, marginTop: 10, marginBottom: 14,
+  headerSignal: { color: Colors.blueLight, ...Fonts.labelMd },
+  headerTitle: { color: Colors.textPrimary, ...Fonts.headlineSm, letterSpacing: 1.5 },
+
+  // Input step
+  inputContent: { paddingHorizontal: Spacing.lg, paddingBottom: 40, alignItems: 'center' },
+  broadcastIconBox: {
+    width: 72, height: 72, backgroundColor: Colors.card2,
+    borderRadius: Radius.lg, justifyContent: 'center', alignItems: 'center',
+    marginTop: 10, marginBottom: 14,
   },
-  broadcastIcon: { color: BLUE, fontSize: 20, fontWeight: '700' },
-  statusLabel: { color: BLUE, fontSize: 11, fontWeight: '700', letterSpacing: 1.5, marginBottom: 6 },
-  standbyHint: { color: TEXT2, fontSize: 13, textAlign: 'center', marginBottom: 24, lineHeight: 20 },
+  overlineLabel: {
+    ...Fonts.labelMd, color: Colors.blueLight, marginBottom: 6,
+  },
+  standbyHint: {
+    ...Fonts.bodyMd, color: Colors.textSecondary, textAlign: 'center',
+    marginBottom: Spacing.xl,
+  },
   fieldsCard: {
-    width: '100%', backgroundColor: CARD,
-    borderWidth: 1, borderColor: BORDER, borderRadius: 12, padding: 18,
+    width: '100%', backgroundColor: Colors.card,
+    borderRadius: Radius.lg, padding: 18,
   },
-  fieldLabel: { color: TEXT3, fontSize: 10, fontWeight: '700', letterSpacing: 1.2, marginBottom: 8 },
+  fieldLabel: { ...Fonts.labelMd, color: Colors.textTertiary, marginBottom: 8 },
   inputWrap: {
-    backgroundColor: CARD2, borderRadius: 8,
-    borderWidth: 1, borderColor: BORDER,
+    backgroundColor: Colors.card2, borderRadius: Radius.md,
     flexDirection: 'row', alignItems: 'center',
   },
   textInput: {
-    flex: 1, color: TEXT2, fontSize: 15, paddingHorizontal: 14, paddingVertical: 14,
+    flex: 1, color: Colors.textSecondary, ...Fonts.bodyLg,
+    paddingHorizontal: 14, paddingVertical: 14,
   },
-  amountInput: { fontSize: 17, letterSpacing: 1 },
-  inputSuffix: { color: BLUE, fontSize: 16, paddingRight: 14, fontWeight: '700' },
-  bumpBtn: {
-    backgroundColor: BLUE, borderRadius: 8, paddingVertical: 16,
-    alignItems: 'center', marginTop: 20, flexDirection: 'row',
+  inputSuffix: { color: Colors.blueLight, fontSize: 16, paddingRight: 14, fontFamily: 'SpaceGrotesk_700Bold' },
+
+  primaryBtn: {
+    backgroundColor: Colors.blue, borderRadius: Radius.md, paddingVertical: 16,
+    alignItems: 'center', marginTop: Spacing.lg, flexDirection: 'row',
     justifyContent: 'center', gap: 8,
   },
-  bumpIconText: { color: TEXT, fontSize: 16 },
-  bumpBtnText: { color: TEXT, fontSize: 13, fontWeight: '800', letterSpacing: 2 },
-  feeRow: {
-    flexDirection: 'row', justifyContent: 'space-between', marginTop: 14,
-  },
-  feeText: { color: TEXT3, fontSize: 10, fontWeight: '600', letterSpacing: 0.5, lineHeight: 16 },
-  // Scanning state
-  scanContent: { paddingHorizontal: 20, paddingBottom: 30 },
-  scanStatusRow: { flexDirection: 'row', gap: 12, alignItems: 'flex-start', marginBottom: 24 },
-  scanStatusBar: { width: 3, backgroundColor: ORANGE, borderRadius: 2, alignSelf: 'stretch' },
-  pageTitle: { color: TEXT, fontSize: 26, fontWeight: '900', letterSpacing: 0.5 },
-  phonesContainer: {
-    backgroundColor: CARD, borderRadius: 12,
-    borderWidth: 1, borderColor: BORDER, padding: 16, marginBottom: 20, overflow: 'hidden',
-  },
-  phonePair: {
-    flexDirection: 'row', justifyContent: 'center', alignItems: 'center',
-    gap: 0, marginBottom: 20, paddingVertical: 20,
-  },
-  phone: {
-    width: 100, height: 140, backgroundColor: CARD2,
-    borderRadius: 12, borderWidth: 1, borderColor: BORDER,
-    justifyContent: 'center', alignItems: 'center',
-  },
-  phoneIcon: { fontSize: 36 },
-  phoneDivider: { width: 30, alignItems: 'center' },
-  phoneDividerDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: ORANGE },
-  progressBox: { paddingTop: 8 },
-  progressTopRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 },
-  progressLabel: { color: ORANGE, fontSize: 10, fontWeight: '700', letterSpacing: 1 },
-  progressPct: { color: ORANGE, fontSize: 12, fontWeight: '800' },
-  progressTrack: {
-    height: 6, backgroundColor: BORDER, borderRadius: 3, overflow: 'hidden',
-  },
-  progressFill: { height: '100%', backgroundColor: ORANGE, borderRadius: 3 },
-  actionCard: {
-    flexDirection: 'row', gap: 14,
-    backgroundColor: CARD, borderRadius: 12,
-    borderWidth: 1, borderColor: BORDER, padding: 16, marginBottom: 20,
-  },
-  actionIconBox: {
-    width: 52, height: 52, backgroundColor: '#1C1407',
-    borderRadius: 10, justifyContent: 'center', alignItems: 'center',
-  },
-  actionIconText: { fontSize: 26 },
-  actionTitle: { color: TEXT, fontSize: 13, fontWeight: '800', letterSpacing: 0.5, marginBottom: 6 },
-  actionBody: { color: TEXT2, fontSize: 13, lineHeight: 20 },
-  entropyRow: { gap: 8, marginBottom: 16 },
-  entropyItem: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  entropyDotOrange: { width: 7, height: 7, borderRadius: 4, backgroundColor: ORANGE },
-  entropyDotGrey: { width: 7, height: 7, borderRadius: 4, backgroundColor: TEXT3 },
-  entropyText: { color: TEXT2, fontSize: 11, fontWeight: '600' },
-  addrChipRow: { alignItems: 'flex-end', marginBottom: 20 },
-  addrChip: { color: TEXT3, fontSize: 13, fontWeight: '700', letterSpacing: 0.5 },
-  abortBtn: {
-    borderWidth: 1.5, borderColor: BORDER, borderRadius: 8,
+  primaryBtnText: { color: Colors.textPrimary, ...Fonts.labelMd, fontSize: 13 },
+
+  feeRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 14 },
+  feeKey: { ...Fonts.labelSm, color: Colors.textTertiary },
+  feeVal: { ...Fonts.labelMd, marginTop: 2 },
+
+  ghostBtn: {
+    backgroundColor: Colors.card2, borderRadius: Radius.md,
     paddingVertical: 14, alignItems: 'center', marginBottom: 10,
   },
-  abortText: { color: TEXT2, fontSize: 12, fontWeight: '700', letterSpacing: 1.5 },
-  // Confirm state
-  confirmContent: { paddingHorizontal: 20, paddingBottom: 30 },
-  confirmCard: {
-    backgroundColor: CARD, borderRadius: 12,
-    borderWidth: 1, borderColor: BORDER, padding: 18, marginBottom: 20,
+  ghostBtnText: { ...Fonts.labelMd, color: Colors.textSecondary },
+
+  // Scanning step
+  scanContent: { paddingHorizontal: Spacing.lg, paddingBottom: 40 },
+  scanTitleRow: { flexDirection: 'row', gap: 12, alignItems: 'flex-start', marginBottom: 24 },
+  scanAccentBar: { width: 3, backgroundColor: Colors.orange, borderRadius: 2, alignSelf: 'stretch', minHeight: 52 },
+  pageTitle: { color: Colors.textPrimary, ...Fonts.displayMd, marginTop: 2 },
+
+  phonesCard: {
+    backgroundColor: Colors.card, borderRadius: Radius.lg, padding: 18, marginBottom: 16,
   },
-  confirmRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 12 },
-  confirmKey: { color: TEXT2, fontSize: 12 },
-  confirmVal: { color: TEXT, fontSize: 13, fontWeight: '700' },
-  divider: { height: 1, backgroundColor: BORDER },
-  // Success state
+  phonePairRow: {
+    flexDirection: 'row', justifyContent: 'center', alignItems: 'center',
+    marginBottom: 20, paddingVertical: 16,
+  },
+  phoneBox: {
+    width: 90, height: 110, backgroundColor: Colors.card2,
+    borderRadius: Radius.md, justifyContent: 'center', alignItems: 'center', gap: 8,
+  },
+  phoneBoxLabel: { ...Fonts.labelSm, color: Colors.textTertiary, textAlign: 'center' },
+
+  progressSection: {},
+  progressTopRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 },
+  progressLabel: { ...Fonts.labelSm, color: Colors.orange },
+  progressPct: { ...Fonts.labelMd, color: Colors.orange },
+  progressTrack: { height: 6, backgroundColor: Colors.border, borderRadius: 3, overflow: 'hidden' },
+  progressFill: { height: '100%', backgroundColor: Colors.orange, borderRadius: 3 },
+
+  actionCard: {
+    flexDirection: 'row', gap: 14, backgroundColor: Colors.card,
+    borderRadius: Radius.lg, padding: 16, marginBottom: 20,
+  },
+  actionIconBox: {
+    width: 52, height: 52, backgroundColor: Colors.orangeFill,
+    borderRadius: Radius.md, justifyContent: 'center', alignItems: 'center',
+  },
+  actionTitle: { color: Colors.textPrimary, ...Fonts.titleLg, marginBottom: 6 },
+  actionBody: { color: Colors.textSecondary, ...Fonts.bodyMd },
+
+  entropyRow: { gap: 8, marginBottom: 16 },
+  entropyItem: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  entDot: { width: 7, height: 7, borderRadius: 4 },
+  entropyText: { ...Fonts.labelLg, color: Colors.textSecondary },
+
+  addrRow: { alignItems: 'flex-end', marginBottom: 20 },
+  addrChip: { ...Fonts.labelLg, color: Colors.textTertiary },
+
+  // Confirm step
+  confirmContent: { paddingHorizontal: Spacing.lg, paddingBottom: 40 },
+  peerFoundBanner: {
+    flexDirection: 'row', alignItems: 'center', gap: 10,
+    backgroundColor: Colors.blueFill, borderRadius: Radius.md, padding: 12, marginBottom: 20,
+  },
+  peerFoundDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: Colors.blueLight },
+  peerFoundText: { ...Fonts.labelMd, color: Colors.blueLight },
+
+  detailCard: {
+    backgroundColor: Colors.card, borderRadius: Radius.lg, padding: 18, marginBottom: 20,
+  },
+  detailRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 12 },
+  detailKey: { ...Fonts.labelMd, color: Colors.textSecondary },
+  detailVal: { ...Fonts.labelLg, color: Colors.textPrimary },
+  detailValLarge: { fontFamily: 'SpaceGrotesk_700Bold', fontSize: 18, color: Colors.textPrimary },
+  detailSep: { height: 1, backgroundColor: Colors.card2 },
+
+  // Success
   successContainer: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 16 },
-  successIcon: {
-    width: 80, height: 80, borderRadius: 40, backgroundColor: '#0D2B20',
-    justifyContent: 'center', alignItems: 'center', borderWidth: 2, borderColor: GREEN,
+  successIconRing: {
+    width: 80, height: 80, borderRadius: 40, backgroundColor: Colors.greenFill,
+    justifyContent: 'center', alignItems: 'center',
   },
-  successIconText: { color: GREEN, fontSize: 36, fontWeight: '900' },
-  successTitle: { color: TEXT, fontSize: 20, fontWeight: '900', letterSpacing: 1.5 },
-  successSub: { color: TEXT2, fontSize: 13 },
+  successTitle: { color: Colors.textPrimary, ...Fonts.headlineLg, letterSpacing: 1 },
+  successSub: { color: Colors.textSecondary, ...Fonts.bodyMd },
+  successBadge: {
+    flexDirection: 'row', alignItems: 'center', gap: 8,
+    backgroundColor: Colors.card2, borderRadius: Radius.md, paddingHorizontal: 16, paddingVertical: 10,
+  },
+  successDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: Colors.green },
+  successBadgeText: { ...Fonts.labelMd, color: Colors.green },
 });

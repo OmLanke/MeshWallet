@@ -1,18 +1,9 @@
 import { Tabs } from 'expo-router';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
+import { MaterialCommunityIcons, Ionicons } from '@expo/vector-icons';
+import { Colors } from '../../constants/design';
 
-const BG = '#0A0E1A';
-const BLUE = '#3B82F6';
-const TEXT3 = '#475569';
-const BORDER = '#1E2D45';
-
-function TabIcon({ glyph, focused }: { glyph: string; focused: boolean }) {
-  return (
-    <Text style={{ fontSize: 20, color: focused ? BLUE : TEXT3, lineHeight: 24 }}>
-      {glyph}
-    </Text>
-  );
-}
+type TabIconProps = { focused: boolean };
 
 export default function TabsLayout() {
   return (
@@ -20,18 +11,18 @@ export default function TabsLayout() {
       screenOptions={{
         headerShown: false,
         tabBarStyle: {
-          backgroundColor: BG,
-          borderTopColor: BORDER,
+          backgroundColor: Colors.bg,
+          borderTopColor: Colors.border,
           borderTopWidth: 1,
-          height: 62,
-          paddingBottom: 6,
-          paddingTop: 6,
+          height: 64,
+          paddingBottom: 8,
+          paddingTop: 8,
         },
-        tabBarActiveTintColor: BLUE,
-        tabBarInactiveTintColor: TEXT3,
+        tabBarActiveTintColor: Colors.blueLight,
+        tabBarInactiveTintColor: Colors.textTertiary,
         tabBarLabelStyle: {
+          fontFamily: 'Inter_700Bold',
           fontSize: 9,
-          fontWeight: '700',
           letterSpacing: 1.2,
           marginTop: 2,
         },
@@ -41,28 +32,52 @@ export default function TabsLayout() {
         name="wallet"
         options={{
           title: 'WALLET',
-          tabBarIcon: ({ focused }) => <TabIcon glyph="⬜" focused={focused} />,
+          tabBarIcon: ({ focused }: TabIconProps) => (
+            <MaterialCommunityIcons
+              name="wallet-outline"
+              size={22}
+              color={focused ? Colors.blueLight : Colors.textTertiary}
+            />
+          ),
         }}
       />
       <Tabs.Screen
         name="send"
         options={{
           title: 'SEND',
-          tabBarIcon: ({ focused }) => <TabIcon glyph="↑" focused={focused} />,
+          tabBarIcon: ({ focused }: TabIconProps) => (
+            <Ionicons
+              name="arrow-up-outline"
+              size={22}
+              color={focused ? Colors.blueLight : Colors.textTertiary}
+            />
+          ),
         }}
       />
       <Tabs.Screen
         name="mesh"
         options={{
           title: 'NETWORK',
-          tabBarIcon: ({ focused }) => <TabIcon glyph="✦" focused={focused} />,
+          tabBarIcon: ({ focused }: TabIconProps) => (
+            <MaterialCommunityIcons
+              name="access-point-network"
+              size={22}
+              color={focused ? Colors.blueLight : Colors.textTertiary}
+            />
+          ),
         }}
       />
       <Tabs.Screen
         name="history"
         options={{
           title: 'SETTINGS',
-          tabBarIcon: ({ focused }) => <TabIcon glyph="⚙" focused={focused} />,
+          tabBarIcon: ({ focused }: TabIconProps) => (
+            <Ionicons
+              name="settings-outline"
+              size={22}
+              color={focused ? Colors.blueLight : Colors.textTertiary}
+            />
+          ),
         }}
       />
     </Tabs>
