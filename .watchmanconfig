@@ -1,6 +1,0 @@
-{
-  "watchman": {
-    "defer_vcs": false
-  },
-  "ignore_dirs": ["node_modules", ".git", ".expo", "android", "ios"]
-}

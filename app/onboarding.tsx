@@ -1,160 +1,294 @@
-import { useState } from 'react';
-import {
-  View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, Alert,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import * as SecureStore from 'expo-secure-store';
-import { generateAndStoreKeyPair } from '../src/crypto/KeyManager';
-import { useWalletStore } from '../src/store/walletStore';
-import { Colors, Fonts, Radius, Spacing } from '../constants/design';
+import { useEffect, useRef } from 'react';
+import {
+  Animated,
+  Easing,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { Colors } from '../src/constants/colors';
 
-export default function Onboarding() {
-  const router = useRouter();
-  const setWallet = useWalletStore(s => s.setWallet);
-  const [loading, setLoading] = useState(false);
-  const [address, setAddress] = useState<string | null>(null);
-
-  async function handleCreate() {
-    setLoading(true);
-    try {
-      const { address: addr, publicKey } = await generateAndStoreKeyPair();
-      await SecureStore.setItemAsync('onboarding_complete', 'true');
-      setWallet(addr, publicKey);
-      setAddress(addr);
-      setTimeout(() => router.replace('/(tabs)/wallet'), 1500);
-    } catch {
-      Alert.alert('Error', 'Failed to generate wallet. Please try again.');
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  const features = [
-    { icon: 'lock-closed' as const, title: 'AES-256-GCM', desc: 'Military-grade encryption' },
-    { icon: 'radio' as const, title: 'MESH RELAY', desc: 'Offline transaction broadcast' },
-    { icon: 'shield-checkmark' as const, title: 'AIR-GAPPED', desc: 'Zero server dependency' },
-  ];
+function PingRing({ delay = 0, maxScale = 1.6 }: { delay?: number; maxScale?: number }) {
+  const anim = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.delay(delay),
+        Animated.timing(anim, {
+          toValue: 1,
+          duration: 2200,
+          easing: Easing.out(Easing.ease),
+          useNativeDriver: true,
+        }),
+        Animated.timing(anim, { toValue: 0, duration: 0, useNativeDriver: true }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, []);
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+    <Animated.View
+      pointerEvents="none"
+      style={[
+        StyleSheet.absoluteFill,
+        {
+          borderRadius: 9999,
+          borderWidth: 1.5,
+          borderColor: Colors.primaryContainer,
+          opacity: anim.interpolate({ inputRange: [0, 0.4, 1], outputRange: [0.6, 0.25, 0] }),
+          transform: [{ scale: anim.interpolate({ inputRange: [0, 1], outputRange: [1, maxScale] }) }],
+        },
+      ]}
+    />
+  );
+}
+
+const CHIPS: { icon: string; label: string }[] = [
+  { icon: 'lock-outline', label: 'AES-256-GCM ENCRYPTION' },
+  { icon: 'access-point', label: 'BLE MESH RELAY' },
+  { icon: 'shield-check-outline', label: 'AIR-GAPPED ZERO SERVER' },
+];
+
+export default function OnboardingScreen() {
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+
+  return (
+    <View style={styles.root}>
+      {/* Ambient background blobs */}
+      <View style={styles.blobTeal} />
+      <View style={styles.blobPurple} />
 
       {/* Header */}
-      <View style={styles.header}>
-        <Text style={styles.headerSignal}>((•))</Text>
-        <Text style={styles.headerTitle}>VAULT_ARCHITECT</Text>
+      <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
+        <MaterialCommunityIcons name="shield-account" size={22} color={Colors.primaryContainer} />
+        <Text style={styles.headerTitle}>MEINKAMPF</Text>
+        <Text style={styles.headerSub}>Onboarding v1.0.4</Text>
       </View>
+      <View style={styles.headerLine} />
 
-      {/* Hero */}
-      <View style={styles.hero}>
-        <View style={styles.heroIconBox}>
-          <Ionicons name="radio" size={34} color={Colors.blueLight} />
-        </View>
-        <Text style={styles.heroOver}>PROTOCOL STANDBY</Text>
-        <Text style={styles.heroTitle}>Secure{'\n'}Vault Setup</Text>
-        <Text style={styles.heroDesc}>
-          Air-gapped wallet with mesh relay technology.{'\n'}Your keys never leave this device.
-        </Text>
-      </View>
-
-      {/* Features */}
-      <View style={styles.featuresCard}>
-        {features.map((f, i) => (
-          <View key={f.title}>
-            {i > 0 && <View style={styles.featureSep} />}
-            <View style={styles.featureRow}>
-              <View style={styles.featureIconBox}>
-                <Ionicons name={f.icon} size={20} color={Colors.blueLight} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.featureTitle}>{f.title}</Text>
-                <Text style={styles.featureDesc}>{f.desc}</Text>
-              </View>
-            </View>
+      <ScrollView
+        contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + 130 }]}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Icon circle */}
+        <View style={styles.iconWrapper}>
+          <PingRing delay={0} maxScale={1.55} />
+          <PingRing delay={700} maxScale={1.9} />
+          <View style={styles.iconCircle}>
+            <View style={styles.iconGlow} />
+            <MaterialCommunityIcons name="shield-lock" size={80} color={Colors.primaryContainer} />
           </View>
-        ))}
-      </View>
-
-      {/* Address success state */}
-      {address && (
-        <View style={styles.addressCard}>
-          <Text style={styles.addressLabel}>MASTER KEY SECURED</Text>
-          <Text style={styles.addressValue}>{address.slice(0, 10)}…{address.slice(-4)}</Text>
-          <Text style={styles.addressNote}>Keys generated on-device. Never transmitted.</Text>
         </View>
-      )}
 
-      {/* CTA */}
-      {!address && (
+        {/* Title */}
+        <View style={styles.titleBlock}>
+          <Text style={styles.title}>INITIALIZE VAULT</Text>
+          <Text style={styles.subtitle}>
+            Configure your secure local environment using military-grade cryptographic protocols.
+          </Text>
+        </View>
+
+        {/* Feature chips */}
+        <View style={styles.chips}>
+          {CHIPS.map((chip) => (
+            <View key={chip.label} style={styles.chip}>
+              <View style={styles.chipAccent} />
+              <View style={styles.chipIconBg}>
+                <MaterialCommunityIcons name={chip.icon as any} size={20} color={Colors.onSurfaceVariant} />
+              </View>
+              <Text style={styles.chipLabel}>{chip.label}</Text>
+            </View>
+          ))}
+        </View>
+      </ScrollView>
+
+      {/* Footer — solid bg, no LinearGradient */}
+      <View style={[styles.footer, { paddingBottom: insets.bottom + 20 }]}>
         <TouchableOpacity
-          style={[styles.createBtn, loading && { opacity: 0.6 }]}
-          onPress={handleCreate}
-          disabled={loading}
+          activeOpacity={0.85}
+          onPress={() => router.replace('/master-key')}
+          style={styles.ctaBtn}
         >
-          {loading
-            ? <ActivityIndicator color={Colors.textPrimary} />
-            : <>
-                <Ionicons name="flash" size={16} color={Colors.textPrimary} />
-                <Text style={styles.createBtnText}>INITIALIZE VAULT</Text>
-              </>
-          }
+          <Text style={styles.ctaText}>INITIALIZE VAULT</Text>
         </TouchableOpacity>
-      )}
-
-      <Text style={styles.disclaimer}>
-        ENCRYPTION: AES-256  •  NO SIGNAL MODE: ON  •  LOCAL ONLY
-      </Text>
-    </SafeAreaView>
+        <Text style={styles.footerNote}>SECURE SESSION AUTHORIZED • NO DATA LEAVES DEVICE</Text>
+      </View>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: Colors.bg, paddingHorizontal: Spacing.lg },
+  root: { flex: 1, backgroundColor: Colors.background },
 
-  header: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, paddingVertical: 14 },
-  headerSignal: { color: Colors.blueLight, ...Fonts.labelMd },
-  headerTitle: { color: Colors.textPrimary, ...Fonts.headlineSm, letterSpacing: 1.5 },
+  blobTeal: {
+    position: 'absolute', top: -60, left: -80,
+    width: 320, height: 320, borderRadius: 160,
+    backgroundColor: 'rgba(0,229,204,0.07)',
+  },
+  blobPurple: {
+    position: 'absolute', bottom: 100, right: -80,
+    width: 280, height: 280, borderRadius: 140,
+    backgroundColor: 'rgba(71,32,202,0.06)',
+  },
 
-  hero: { alignItems: 'center', paddingVertical: 28 },
-  heroIconBox: {
-    width: 80, height: 80, backgroundColor: Colors.card2,
-    borderRadius: Radius.xl, justifyContent: 'center', alignItems: 'center', marginBottom: 16,
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    paddingBottom: 14,
+    gap: 8,
   },
-  heroOver: { ...Fonts.labelMd, color: Colors.blueLight, marginBottom: 8 },
-  heroTitle: {
-    color: Colors.textPrimary, fontFamily: 'SpaceGrotesk_700Bold',
-    fontSize: 36, lineHeight: 42, textAlign: 'center', marginBottom: 12,
+  headerTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: Colors.primaryContainer,
+    letterSpacing: 0.5,
+    fontFamily: 'SpaceGrotesk_700Bold',
+    flex: 1,
   },
-  heroDesc: { ...Fonts.bodyMd, color: Colors.textSecondary, textAlign: 'center' },
+  headerSub: {
+    fontSize: 11,
+    color: Colors.onSurfaceVariant,
+    letterSpacing: 0.5,
+    textTransform: 'uppercase',
+    fontFamily: 'Inter_400Regular',
+  },
+  headerLine: {
+    height: 1,
+    backgroundColor: 'rgba(0,229,204,0.12)',
+  },
 
-  featuresCard: {
-    backgroundColor: Colors.card, borderRadius: Radius.lg, padding: 4, marginBottom: 24,
+  scroll: {
+    alignItems: 'center',
+    paddingTop: 40,
+    paddingHorizontal: 24,
+    gap: 32,
   },
-  featureSep: { height: 1, backgroundColor: Colors.card2 },
-  featureRow: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 14 },
-  featureIconBox: {
-    width: 44, height: 44, backgroundColor: Colors.card2,
-    borderRadius: Radius.md, justifyContent: 'center', alignItems: 'center',
-  },
-  featureTitle: { color: Colors.textPrimary, ...Fonts.titleLg, marginBottom: 2 },
-  featureDesc: { ...Fonts.bodySm, color: Colors.textTertiary },
 
-  addressCard: {
-    backgroundColor: Colors.card, borderRadius: Radius.lg,
-    borderWidth: 1, borderColor: Colors.green,
-    padding: 16, marginBottom: 16, alignItems: 'center',
+  iconWrapper: {
+    width: 180,
+    height: 180,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  addressLabel: { ...Fonts.labelMd, color: Colors.green, marginBottom: 8 },
-  addressValue: { color: Colors.textPrimary, fontFamily: 'SpaceGrotesk_700Bold', fontSize: 16, marginBottom: 6 },
-  addressNote: { ...Fonts.bodySm, color: Colors.textSecondary, textAlign: 'center' },
-
-  createBtn: {
-    backgroundColor: Colors.blue, borderRadius: Radius.md,
-    paddingVertical: 16, alignItems: 'center', marginBottom: 16,
-    flexDirection: 'row', justifyContent: 'center', gap: 8,
+  iconCircle: {
+    width: 170,
+    height: 170,
+    borderRadius: 85,
+    borderWidth: 1.5,
+    borderColor: 'rgba(0,229,204,0.35)',
+    backgroundColor: Colors.surfaceContainerHigh,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
   },
-  createBtnText: { color: Colors.textPrimary, ...Fonts.labelMd, fontSize: 14 },
+  iconGlow: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(0,229,204,0.1)',
+    borderRadius: 85,
+  },
 
-  disclaimer: { ...Fonts.labelSm, color: Colors.textTertiary, textAlign: 'center' },
+  titleBlock: {
+    alignItems: 'center',
+    gap: 10,
+  },
+  title: {
+    fontSize: 34,
+    fontWeight: '700',
+    color: Colors.onSurface,
+    letterSpacing: -0.5,
+    textAlign: 'center',
+    fontFamily: 'SpaceGrotesk_700Bold',
+  },
+  subtitle: {
+    fontSize: 14,
+    color: Colors.onSurfaceVariant,
+    textAlign: 'center',
+    lineHeight: 22,
+    maxWidth: 300,
+    fontFamily: 'Inter_400Regular',
+  },
+
+  chips: {
+    width: '100%',
+    gap: 12,
+  },
+  chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: Colors.surfaceContainerLow,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: Colors.white15,
+    overflow: 'hidden',
+    paddingVertical: 14,
+    paddingRight: 16,
+    gap: 14,
+  },
+  chipAccent: {
+    width: 4,
+    alignSelf: 'stretch',
+    backgroundColor: Colors.primaryContainer,
+  },
+  chipIconBg: {
+    width: 40,
+    height: 40,
+    borderRadius: 10,
+    backgroundColor: Colors.surfaceContainerHigh,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  chipLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: Colors.onSurfaceVariant,
+    letterSpacing: 1.5,
+    textTransform: 'uppercase',
+    fontFamily: 'SpaceGrotesk_500Medium',
+    flex: 1,
+  },
+
+  footer: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    paddingTop: 20,
+    paddingHorizontal: 24,
+    alignItems: 'center',
+    gap: 14,
+    backgroundColor: Colors.background,
+  },
+  ctaBtn: {
+    width: '100%',
+    height: 56,
+    borderRadius: 14,
+    backgroundColor: Colors.primaryContainer,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  ctaText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: Colors.onPrimary,
+    letterSpacing: 2,
+    textTransform: 'uppercase',
+    fontFamily: 'SpaceGrotesk_700Bold',
+  },
+  footerNote: {
+    fontSize: 9,
+    color: Colors.outline,
+    letterSpacing: 1.5,
+    textTransform: 'uppercase',
+    fontFamily: 'Inter_400Regular',
+    opacity: 0.6,
+    textAlign: 'center',
+  },
 });

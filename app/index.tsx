@@ -1,16 +1,7 @@
-import { useEffect } from 'react';
-import { useRouter } from 'expo-router';
-import { hasKeys } from '../src/crypto/KeyManager';
+import { Redirect } from 'expo-router';
 
+// Entry point — for now always go to onboarding.
+// When wallet key management is wired up, check SecureStore here.
 export default function Index() {
-  const router = useRouter();
-
-  useEffect(() => {
-    hasKeys().then(has => {
-      if (has) router.replace('/(tabs)/wallet');
-      else router.replace('/onboarding');
-    });
-  }, []);
-
-  return null;
+  return <Redirect href="/onboarding" />;
 }

@@ -1,241 +1,158 @@
-import { useState, useEffect } from 'react';
-import { View, Text, Switch, TouchableOpacity, ScrollView, StyleSheet } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
-import { useWalletStore } from '../../src/store/walletStore';
-import { db } from '../../src/db/schema';
-import { Colors, Fonts, Radius, Spacing } from '../../constants/design';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useRouter } from 'expo-router';
+import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Colors } from '../../src/constants/colors';
+import { BottomNav } from '../../src/components/BottomNav';
+import { Header } from '../../src/components/Header';
+import { StatusBadge } from '../../src/components/StatusBadge';
 
-function SettingsRow({
-  iconName, title, description, right, onPress,
-}: {
-  iconName: React.ComponentProps<typeof Ionicons>['name'];
-  title: string;
-  description?: string;
-  right?: React.ReactNode;
-  onPress?: () => void;
-}) {
+const TRANSACTIONS = {
+  today: [
+    { id: '1', name: 'vitalik.eth', addr: '0x71...E8F1', time: '14:22', amount: '-1.250 ETH', usd: '$3,420.12', status: 'sent' as const, accentColor: '#FF4B4B' },
+    { id: '2', name: 'Node_Alpha', addr: '0xa8...d2f', time: '09:15', amount: '+0.450 ETH', usd: '$1,232.10', status: 'received' as const, accentColor: Colors.primaryContainer },
+  ],
+  yesterday: [
+    { id: '3', name: 'Vault Distribution', addr: 'Oct 23, 23:59 • Automatic', time: '', amount: '0.012 ETH', usd: '$32.84', status: 'pending' as const, accentColor: Colors.tertiaryFixedDim },
+    { id: '4', name: 'Internal Rebalance', addr: 'Wallet A → B • 18:04', time: '', amount: '5.000 ETH', usd: '$13,680.50', status: 'internal' as const, accentColor: 'rgba(255,255,255,0.2)' },
+    { id: '5', name: 'Cyber_Link', addr: 'Invoice #882 • 12:30', time: '', amount: '-0.089 ETH', usd: '$243.68', status: 'settled' as const, accentColor: '#FF4B4B' },
+  ],
+};
+
+function TxCard({ tx }: { tx: (typeof TRANSACTIONS.today)[0] }) {
+  const router = useRouter();
   return (
     <TouchableOpacity
-      style={styles.settingsRow}
-      onPress={onPress}
-      activeOpacity={onPress ? 0.7 : 1}
+      activeOpacity={0.8}
+      onPress={() => router.push(`/transaction/${tx.id}`)}
+      style={styles.txCard}
     >
-      <View style={styles.settingsRowIcon}>
-        <Ionicons name={iconName} size={20} color={Colors.blueLight} />
+      <View style={[styles.txAccent, { backgroundColor: tx.accentColor }]} />
+      <View style={styles.txBody}>
+        <View style={styles.txLeft}>
+          <View style={styles.txAvatar}>
+            <Text style={styles.txAvatarText}>{tx.name[0].toUpperCase()}</Text>
+          </View>
+          <View style={styles.txInfo}>
+            <View style={styles.txNameRow}>
+              <Text style={styles.txName}>{tx.name}</Text>
+              <StatusBadge status={tx.status} />
+            </View>
+            <Text style={styles.txAddr}>{tx.addr}{tx.time ? ` • ${tx.time}` : ''}</Text>
+          </View>
+        </View>
+        <View style={styles.txRight}>
+          <Text style={[styles.txAmount, tx.status === 'received' && { color: Colors.primaryContainer }]}>{tx.amount}</Text>
+          <Text style={styles.txUsd}>{tx.usd}</Text>
+        </View>
       </View>
-      <View style={styles.settingsRowBody}>
-        <Text style={styles.settingsRowTitle}>{title}</Text>
-        {description && <Text style={styles.settingsRowDesc}>{description}</Text>}
-      </View>
-      {right && <View style={styles.settingsRowRight}>{right}</View>}
     </TouchableOpacity>
   );
 }
 
-function useSqliteRelayCount() {
-  const [count, setCount] = useState(0);
-
-  useEffect(() => {
-    function refresh() {
-      try {
-        const row = db.getFirstSync(
-          `SELECT COUNT(*) as cnt FROM relay_buffer WHERE forwarded = 0`
-        ) as { cnt: number } | null;
-        setCount(row?.cnt ?? 0);
-      } catch {
-        setCount(0);
-      }
-    }
-    refresh();
-    const timer = setInterval(refresh, 4000);
-    return () => clearInterval(timer);
-  }, []);
-
-  return count;
-}
-
-export default function SettingsScreen() {
-  const [meshRelayEnabled, setMeshRelayEnabled] = useState(true);
-  const [gatewaySync, setGatewaySync] = useState(true);
-  const { address } = useWalletStore();
-  const pendingPackets = useSqliteRelayCount();
+export default function HistoryScreen() {
+  const insets = useSafeAreaInsets();
+  const headerH = insets.top + 56;
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
-      <ScrollView style={styles.scroll} showsVerticalScrollIndicator={false}>
-
-        {/* Header */}
-        <View style={styles.header}>
-          <View style={styles.headerLeft}>
-            <Text style={styles.headerSignal}>((•))</Text>
-            <Text style={styles.headerTitle}>VAULT_ARCHITECT</Text>
+    <View style={styles.root}>
+      <Header />
+      <ScrollView
+        contentContainerStyle={[styles.scroll, { paddingTop: headerH + 16, paddingBottom: 140 }]}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Hero */}
+        <View style={styles.hero}>
+          <View>
+            <Text style={styles.heroTitle}>History</Text>
+            <Text style={styles.heroSub}>Real-time ledger of your peer-to-peer exchanges.</Text>
+          </View>
+          <View style={styles.heroActions}>
+            <TouchableOpacity style={styles.csvBtn}>
+              <Text style={styles.csvBtnText}>Export CSV</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.newTransferBtn}>
+              <LinearGradient
+                colors={[Colors.primary, Colors.primaryContainer]}
+                start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
+                style={styles.newTransferGradient}
+              >
+                <Text style={styles.newTransferText}>New Transfer</Text>
+              </LinearGradient>
+            </TouchableOpacity>
           </View>
         </View>
 
-        {/* Page title */}
-        <View style={styles.pageTitleBlock}>
-          <Text style={styles.pageOver}>SIGNAL ARCHITECTURE</Text>
-          <Text style={styles.pageTitle}>System_Protocol</Text>
-          <View style={styles.syncBadge}>
-            <View style={styles.syncBadgeDot} />
-            <Text style={styles.syncBadgeText}>ASYNCHRONOUS SYNC ACTIVE</Text>
-          </View>
-        </View>
-
-        {/* Queue Status */}
-        <View style={[styles.card, styles.queueCard]}>
-          <View style={styles.queueAccentBar} />
-          <View style={{ flex: 1 }}>
-            <Text style={styles.queueTitle}>Queue Status</Text>
-            <Text style={styles.queueSub}>
-              Pending relay packets:{' '}
-              <Text style={{ color: Colors.textPrimary, fontFamily: 'SpaceGrotesk_700Bold' }}>
-                {pendingPackets}
-              </Text>
-            </Text>
-          </View>
-          <View style={styles.queueCountBox}>
-            <Text style={styles.queueCount}>{String(pendingPackets).padStart(2, '0')}</Text>
-            <Text style={styles.queueCountLabel}>PENDING{'\n'}PACKETS</Text>
-          </View>
-        </View>
-
-        {/* Module Configuration */}
-        <Text style={styles.moduleLabel}>MODULE CONFIGURATION</Text>
-        <View style={styles.card}>
-          <SettingsRow
-            iconName="key"
-            title="Encryption Key Management"
-            description="Hardware-bound ECDSA secp256k1 keypair"
-            right={<Ionicons name="chevron-forward" size={18} color={Colors.textSecondary} />}
-          />
-          <View style={styles.rowSep} />
-          <SettingsRow
-            iconName="radio"
-            title="Mesh Relay Mode"
-            description={meshRelayEnabled ? 'ENABLED • RELAYING PACKETS' : 'DISABLED • OFF'}
-            right={
-              <Switch
-                value={meshRelayEnabled}
-                onValueChange={setMeshRelayEnabled}
-                trackColor={{ false: Colors.card3, true: Colors.blue }}
-                thumbColor={Colors.textPrimary}
-              />
-            }
-          />
-          <View style={styles.rowSep} />
-          <SettingsRow
-            iconName="cloud-upload"
-            title="Gateway Auto-Sync"
-            description="Delta-encoding verification enabled"
-            right={
-              <Switch
-                value={gatewaySync}
-                onValueChange={setGatewaySync}
-                trackColor={{ false: Colors.card3, true: Colors.blue }}
-                thumbColor={Colors.textPrimary}
-              />
-            }
-          />
-        </View>
-
-        {/* Manual Sync (disabled) */}
-        <View style={styles.manualSyncBtn}>
-          <Ionicons name="cloud" size={16} color={Colors.textTertiary} />
-          <Text style={styles.manualSyncText}>MANUAL SYNC UNAVAILABLE</Text>
-        </View>
-        <Text style={styles.airGapNote}>
-          System currently in Air-Gapped mode. Connect to secure terminal to override.
-        </Text>
-
-        {/* Build Info */}
-        <View style={styles.buildCard}>
+        {/* Stats */}
+        <View style={styles.statsRow}>
           {[
-            ['BUILD_REF', '8492-X-SYNC'],
-            ['AUTH_PROTOCOL', 'SIG_LEVEL_4'],
-            ['CORE_TEMP', '32C'],
-            address ? ['ADDR', `${address.slice(0, 8)}...${address.slice(-4)}`] : null,
-          ].filter(Boolean).map(([key, val]) => (
-            <View key={key} style={styles.buildRow}>
-              <Text style={styles.buildKey}>{key}</Text>
-              <Text style={styles.buildVal}>{val}</Text>
+            { label: 'Total Outbound', value: '24,500.00', unit: 'ETH', color: Colors.onSurface },
+            { label: 'Total Inbound', value: '12,180.50', unit: 'ETH', color: Colors.primary },
+            { label: 'Active Nodes', value: '14', unit: 'Relays', color: Colors.onSurface },
+          ].map((s) => (
+            <View key={s.label} style={styles.statCard}>
+              <Text style={styles.statCardLabel}>{s.label}</Text>
+              <Text style={[styles.statCardValue, { color: s.color }]}>{s.value}</Text>
+              <Text style={styles.statCardUnit}>{s.unit}</Text>
             </View>
           ))}
         </View>
 
-        <View style={{ height: 30 }} />
+        {/* Transactions */}
+        <View style={styles.section}>
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionTitle}>Recent Activity</Text>
+          </View>
+          <Text style={styles.dateGroup}>TODAY</Text>
+          {TRANSACTIONS.today.map((tx) => <TxCard key={tx.id} tx={tx} />)}
+          <Text style={[styles.dateGroup, { marginTop: 20 }]}>YESTERDAY</Text>
+          {TRANSACTIONS.yesterday.map((tx) => <TxCard key={tx.id} tx={tx} />)}
+        </View>
+
+        <TouchableOpacity style={styles.loadMoreBtn}>
+          <Text style={styles.loadMoreText}>Load Previous Entries</Text>
+        </TouchableOpacity>
       </ScrollView>
-    </SafeAreaView>
+
+      <BottomNav activeTab="history" />
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: Colors.bg },
-  scroll: { flex: 1 },
-
-  header: {
-    flexDirection: 'row', alignItems: 'center', gap: Spacing.sm,
-    paddingHorizontal: Spacing.lg, paddingTop: 12, paddingBottom: 8,
-  },
-  headerLeft: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
-  headerSignal: { color: Colors.blueLight, ...Fonts.labelMd },
-  headerTitle: { color: Colors.textPrimary, ...Fonts.headlineSm, letterSpacing: 1.5 },
-
-  pageTitleBlock: { paddingHorizontal: Spacing.lg, marginBottom: 20 },
-  pageOver: { ...Fonts.labelSm, color: Colors.textTertiary, marginBottom: 6 },
-  pageTitle: { color: Colors.textPrimary, fontFamily: 'SpaceGrotesk_700Bold', fontSize: 32, marginBottom: 10 },
-  syncBadge: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  syncBadgeDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: Colors.orange },
-  syncBadgeText: { ...Fonts.labelMd, color: Colors.orange },
-
-  card: {
-    marginHorizontal: Spacing.lg, marginBottom: 14, backgroundColor: Colors.card,
-    borderRadius: Radius.lg, overflow: 'hidden',
-  },
-  queueCard: { flexDirection: 'row', alignItems: 'center', padding: 18, gap: 12 },
-  queueAccentBar: {
-    position: 'absolute', left: 0, top: 0, bottom: 0, width: 4,
-    backgroundColor: Colors.orange,
-  },
-  queueTitle: { color: Colors.textPrimary, fontFamily: 'SpaceGrotesk_700Bold', fontSize: 18, marginBottom: 4 },
-  queueSub: { ...Fonts.bodyMd, color: Colors.textTertiary },
-  queueCountBox: { alignItems: 'flex-end' },
-  queueCount: { color: Colors.orange, fontFamily: 'SpaceGrotesk_700Bold', fontSize: 40, lineHeight: 44 },
-  queueCountLabel: { ...Fonts.labelSm, color: Colors.textTertiary, textAlign: 'right' },
-
-  moduleLabel: {
-    ...Fonts.labelMd, color: Colors.textTertiary,
-    marginHorizontal: Spacing.lg, marginBottom: 10,
-  },
-  settingsRow: { flexDirection: 'row', alignItems: 'center', padding: 16, gap: 14 },
-  settingsRowIcon: {
-    width: 44, height: 44, backgroundColor: Colors.card2,
-    borderRadius: Radius.md, justifyContent: 'center', alignItems: 'center',
-  },
-  settingsRowBody: { flex: 1 },
-  settingsRowTitle: { color: Colors.textPrimary, ...Fonts.titleLg, marginBottom: 3 },
-  settingsRowDesc: { ...Fonts.bodySm, color: Colors.textTertiary },
-  settingsRowRight: { justifyContent: 'center' },
-  rowSep: { height: 1, backgroundColor: Colors.card2, marginLeft: 74 },
-
-  manualSyncBtn: {
-    marginHorizontal: Spacing.lg, marginBottom: 8,
-    backgroundColor: Colors.card2, borderRadius: Radius.md,
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
-    paddingVertical: 16, gap: 10, opacity: 0.5,
-  },
-  manualSyncText: { ...Fonts.labelMd, color: Colors.textTertiary },
-  airGapNote: {
-    ...Fonts.bodySm, color: Colors.textTertiary, textAlign: 'center',
-    marginHorizontal: Spacing.lg, marginBottom: 24, lineHeight: 16,
-  },
-
-  buildCard: {
-    marginHorizontal: Spacing.lg, backgroundColor: Colors.card,
-    borderRadius: Radius.md, padding: 14, gap: 6,
-  },
-  buildRow: { flexDirection: 'row', justifyContent: 'space-between' },
-  buildKey: { ...Fonts.labelSm, color: Colors.textTertiary },
-  buildVal: { ...Fonts.mono, color: Colors.textTertiary },
+  root: { flex: 1, backgroundColor: Colors.background },
+  scroll: { paddingHorizontal: 20, gap: 16 },
+  hero: { gap: 14 },
+  heroTitle: { fontSize: 40, fontWeight: '700', color: Colors.onSurface, letterSpacing: -1.5, fontFamily: 'SpaceGrotesk_700Bold' },
+  heroSub: { fontSize: 13, color: Colors.onSurfaceVariant, fontFamily: 'Inter_400Regular' },
+  heroActions: { flexDirection: 'row', gap: 10 },
+  csvBtn: { paddingHorizontal: 16, paddingVertical: 10, borderRadius: 10, backgroundColor: Colors.surfaceContainer, borderWidth: 1, borderColor: Colors.white5 },
+  csvBtnText: { fontSize: 13, color: Colors.onSurface, fontFamily: 'Inter_500Medium' },
+  newTransferBtn: { borderRadius: 10, overflow: 'hidden' },
+  newTransferGradient: { paddingHorizontal: 16, paddingVertical: 10 },
+  newTransferText: { fontSize: 13, fontWeight: '700', color: Colors.onPrimary, fontFamily: 'SpaceGrotesk_700Bold' },
+  statsRow: { flexDirection: 'row', gap: 8 },
+  statCard: { flex: 1, backgroundColor: '#141420', borderRadius: 12, borderWidth: 1, borderColor: Colors.white15, padding: 14, gap: 4 },
+  statCardLabel: { fontSize: 8, fontWeight: '700', color: Colors.onSurfaceVariant, letterSpacing: 1.5, textTransform: 'uppercase', fontFamily: 'Inter_500Medium' },
+  statCardValue: { fontSize: 20, fontWeight: '700', letterSpacing: -0.5, fontFamily: 'SpaceGrotesk_700Bold' },
+  statCardUnit: { fontSize: 10, color: Colors.onSurfaceVariant, fontFamily: 'Inter_400Regular' },
+  section: { gap: 10 },
+  sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  sectionTitle: { fontSize: 17, fontWeight: '600', color: Colors.onSurface, fontFamily: 'SpaceGrotesk_700Bold' },
+  dateGroup: { fontSize: 9, fontWeight: '700', color: Colors.outline, letterSpacing: 2.5, textTransform: 'uppercase', fontFamily: 'Inter_500Medium', paddingHorizontal: 4 },
+  txCard: { backgroundColor: '#141420', borderRadius: 12, borderWidth: 1, borderColor: Colors.white15, flexDirection: 'row', overflow: 'hidden' },
+  txAccent: { width: 5 },
+  txBody: { flex: 1, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 14 },
+  txLeft: { flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1 },
+  txAvatar: { width: 40, height: 40, borderRadius: 9999, backgroundColor: Colors.surfaceContainerHighest, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: Colors.white5 },
+  txAvatarText: { fontSize: 16, fontWeight: '700', color: Colors.onSurfaceVariant, fontFamily: 'SpaceGrotesk_700Bold' },
+  txInfo: { flex: 1, gap: 4 },
+  txNameRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  txName: { fontSize: 14, fontWeight: '700', color: Colors.onSurface, fontFamily: 'Inter_500Medium' },
+  txAddr: { fontSize: 10, color: Colors.onSurfaceVariant, fontFamily: 'Inter_400Regular' },
+  txRight: { alignItems: 'flex-end', gap: 3 },
+  txAmount: { fontSize: 16, fontWeight: '700', color: Colors.onSurface, fontFamily: 'SpaceGrotesk_700Bold' },
+  txUsd: { fontSize: 10, color: Colors.onSurfaceVariant, fontFamily: 'Inter_400Regular' },
+  loadMoreBtn: { paddingVertical: 14, borderRadius: 12, borderWidth: 1, borderColor: Colors.white10, backgroundColor: Colors.surfaceContainerLow, alignItems: 'center' },
+  loadMoreText: { fontSize: 13, color: Colors.onSurfaceVariant, fontFamily: 'Inter_500Medium' },
 });

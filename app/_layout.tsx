@@ -1,86 +1,57 @@
-import '../polyfills';
-import { useEffect } from 'react';
-import { Stack } from 'expo-router';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { View, ActivityIndicator } from 'react-native';
-import { initSchema } from '../src/db/schema';
-import { registerGatewayTask } from '../src/gateway/GatewaySync';
-import { hasKeys, getPublicKey, deriveAddress } from '../src/crypto/KeyManager';
-import { useWalletStore } from '../src/store/walletStore';
-import { useRouter } from 'expo-router';
-import { bytesToHex } from '@noble/hashes/utils.js';
-import {
-  useFonts,
-  SpaceGrotesk_400Regular,
-  SpaceGrotesk_500Medium,
-  SpaceGrotesk_600SemiBold,
-  SpaceGrotesk_700Bold,
-} from '@expo-google-fonts/space-grotesk';
 import {
   Inter_400Regular,
   Inter_500Medium,
   Inter_600SemiBold,
-  Inter_700Bold,
 } from '@expo-google-fonts/inter';
+import {
+  SpaceGrotesk_300Light,
+  SpaceGrotesk_500Medium,
+  SpaceGrotesk_700Bold,
+} from '@expo-google-fonts/space-grotesk';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { useFonts } from 'expo-font';
+import { Stack } from 'expo-router';
+import * as SplashScreen from 'expo-splash-screen';
+import { useEffect } from 'react';
+import { StatusBar } from 'expo-status-bar';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { LogBox } from 'react-native';
+import '../global.css';
+
+LogBox.ignoreAllLogs();
+
+SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
-  const router = useRouter();
-
   const [fontsLoaded] = useFonts({
-    SpaceGrotesk_400Regular,
+    SpaceGrotesk_300Light,
     SpaceGrotesk_500Medium,
-    SpaceGrotesk_600SemiBold,
     SpaceGrotesk_700Bold,
     Inter_400Regular,
     Inter_500Medium,
     Inter_600SemiBold,
-    Inter_700Bold,
+    ...Ionicons.font,
+    ...MaterialCommunityIcons.font,
   });
 
   useEffect(() => {
-    if (!fontsLoaded) return;
-
-    async function init() {
-      initSchema();
-
-      const keysExist = await hasKeys();
-
-      try {
-        await registerGatewayTask();
-      } catch {
-        // Gateway task registration failure is non-fatal
-      }
-
-      if (keysExist) {
-        const pubKey = await getPublicKey();
-        if (pubKey) {
-          const address = deriveAddress(pubKey);
-          useWalletStore.getState().setWallet(address, bytesToHex(pubKey));
-        }
-        router.replace('/(tabs)/wallet');
-      } else {
-        router.replace('/onboarding');
-      }
-    }
-
-    init();
+    if (fontsLoaded) SplashScreen.hideAsync();
   }, [fontsLoaded]);
 
-  if (!fontsLoaded) {
-    return (
-      <View style={{ flex: 1, backgroundColor: '#0A0E1A', justifyContent: 'center', alignItems: 'center' }}>
-        <ActivityIndicator color="#3B82F6" size="large" />
-      </View>
-    );
-  }
+  if (!fontsLoaded) return null;
 
   return (
     <SafeAreaProvider>
-      <Stack screenOptions={{ headerShown: false }}>
+      <StatusBar style="light" backgroundColor="#0A0A0F" />
+      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#0A0A0F' } }}>
+        <Stack.Screen name="index" />
         <Stack.Screen name="onboarding" />
+        <Stack.Screen name="master-key" />
         <Stack.Screen name="(tabs)" />
-        <Stack.Screen name="receive" />
-        <Stack.Screen name="ledger" options={{ presentation: 'card' }} />
+        <Stack.Screen name="send" />
+        <Stack.Screen name="receive" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="bump" options={{ presentation: 'fullScreenModal' }} />
+        <Stack.Screen name="transaction/[id]" />
       </Stack>
     </SafeAreaProvider>
   );

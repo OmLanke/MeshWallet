@@ -1,248 +1,139 @@
-import { useState, useCallback } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Switch, ScrollView, Share } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
+import { useState } from 'react';
+import { ScrollView, Share, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import QRCode from 'react-native-qrcode-svg';
-import { useWalletStore } from '../src/store/walletStore';
-import { startScanning, stopScanning, startAdvertising, stopAdvertising } from '../src/ble/BLEManager';
-import { useBump } from '../src/hooks/useBump';
-import { Colors, Fonts, Radius, Spacing } from '../constants/design';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
+import { Colors } from '../src/constants/colors';
+import { PulsingDot } from '../src/components/PulsingDot';
+
+const WALLET_ADDRESS = '0x71C24497e1147076A76E4B5d9f001A848A14E8F1';
 
 export default function ReceiveScreen() {
   const router = useRouter();
-  const { address, publicKey } = useWalletStore();
-  const [bumping, setBumping] = useState(false);
-  const [incomingMsg, setIncomingMsg] = useState<string | null>(null);
+  const insets = useSafeAreaInsets();
+  const [bumpActive, setBumpActive] = useState(true);
 
-  // When bump is detected, start BLE Central scan to receive packet
-  useBump(useCallback(() => {
-    if (!bumping) return;
-    startScanning((packet) => {
-      if (packet.recipientPubKey === publicKey) {
-        stopScanning();
-        setIncomingMsg('Payment incoming — queued for broadcast');
-      }
-    });
-  }, [bumping, publicKey]), bumping);
-
-  async function toggleBumping(val: boolean) {
-    setBumping(val);
-    if (val) {
-      // Start BLE Peripheral so senders can discover us
-      await startAdvertising(null, () => {
-        // Packets written by sender are handled by MeshRouter via useMesh
-      });
-    } else {
-      await stopAdvertising();
-      stopScanning();
-      setIncomingMsg(null);
-    }
-  }
-
-  async function handleShare() {
-    if (!address) return;
+  const handleShare = async () => {
     try {
-      await Share.share({ message: address });
-    } catch {
-      // user cancelled
-    }
-  }
+      await Share.share({ message: WALLET_ADDRESS });
+    } catch {}
+  };
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <View style={[styles.root, { paddingTop: insets.top }]}>
       {/* Header */}
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backBtn} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-          <Ionicons name="chevron-back" size={20} color={Colors.blueLight} />
-          <Text style={styles.backBtnText}>BACK</Text>
+        <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
+          <Ionicons name="arrow-back" size={22} color={Colors.primaryContainer} />
         </TouchableOpacity>
-        <View style={styles.headerCenter}>
-          <Text style={styles.headerSignal}>((•))</Text>
-          <Text style={styles.headerTitle}>VAULT_ARCHITECT</Text>
-        </View>
-        <View style={{ width: 70 }} />
+        <Text style={styles.headerTitle}>RECEIVE ASSETS</Text>
+        <View style={{ width: 40 }} />
       </View>
 
-      <ScrollView style={styles.scroll} showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
-        <Text style={styles.overlineLabel}>STATUS: RECEIVE MODE</Text>
-        <Text style={styles.pageTitle}>RECEIVE</Text>
+      <ScrollView
+        contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + 40 }]}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* QR Card */}
+        <View style={styles.qrCard}>
+          <View style={styles.qrCardBg} />
+          <Text style={styles.walletLabel}>WALLET ADDRESS</Text>
 
-        {/* Address + QR card */}
-        <View style={styles.card}>
-          <Text style={styles.cardLabel}>WALLET ADDRESS</Text>
-
-          {/* QR Code */}
           <View style={styles.qrWrapper}>
-            {address ? (
-              <View style={styles.qrBox}>
-                <QRCode
-                  value={address}
-                  size={180}
-                  color={Colors.textPrimary}
-                  backgroundColor={Colors.card2}
-                />
-              </View>
-            ) : (
-              <View style={[styles.qrBox, styles.qrPlaceholder]}>
-                <Ionicons name="qr-code" size={60} color={Colors.textTertiary} />
-                <Text style={styles.qrPlaceholderText}>Generating address…</Text>
-              </View>
-            )}
+            <View style={styles.qrGlow} />
+            <View style={styles.qrBox}>
+              <QRCode
+                value={WALLET_ADDRESS}
+                size={160}
+                color="#000000"
+                backgroundColor="#FFFFFF"
+              />
+            </View>
           </View>
 
-          {/* Full address */}
-          <View style={styles.addressBox}>
-            <Text style={styles.addressText} selectable>{address ?? '—'}</Text>
+          <View style={styles.addrBox}>
+            <Text style={styles.addrText} selectable numberOfLines={2}>
+              {WALLET_ADDRESS}
+            </Text>
           </View>
 
-          {/* Share button */}
-          <TouchableOpacity style={styles.shareBtn} onPress={handleShare}>
-            <Ionicons name="share-outline" size={16} color={Colors.blueLight} />
-            <Text style={styles.shareBtnText}>SHARE ADDRESS</Text>
+          <TouchableOpacity activeOpacity={0.85} onPress={handleShare} style={styles.shareBtn}>
+            <LinearGradient
+              colors={[Colors.primary, Colors.primaryContainer]}
+              start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
+              style={styles.shareGradient}
+            >
+              <Ionicons name="share-outline" size={18} color={Colors.onPrimary} />
+              <Text style={styles.shareText}>SHARE ADDRESS</Text>
+            </LinearGradient>
           </TouchableOpacity>
         </View>
 
-        {/* Bump Receive toggle */}
-        <View style={styles.card}>
-          <View style={styles.bumpRow}>
-            <View style={styles.bumpIconBox}>
-              <Ionicons name="phone-landscape" size={22} color={Colors.orange} />
-            </View>
+        {/* Bump Receive Card */}
+        <View style={styles.bumpCard}>
+          <View style={styles.bumpTop}>
             <View style={styles.bumpInfo}>
-              <Text style={styles.bumpTitle}>Bump Receive</Text>
+              <Text style={styles.bumpTitle}>BUMP RECEIVE</Text>
               <Text style={styles.bumpDesc}>
-                Activates BLE peripheral + bump detection for incoming packets.
+                Activates BLE listener and bump detection for incoming transfers
               </Text>
             </View>
             <Switch
-              value={bumping}
-              onValueChange={toggleBumping}
-              trackColor={{ false: Colors.card3, true: Colors.blue }}
-              thumbColor={Colors.textPrimary}
+              value={bumpActive}
+              onValueChange={setBumpActive}
+              trackColor={{ false: Colors.surfaceContainerHighest, true: Colors.primaryContainer }}
+              thumbColor={bumpActive ? Colors.onPrimary : Colors.onSurfaceVariant}
             />
           </View>
 
-          {bumping && (
+          {bumpActive && (
             <View style={styles.listeningBanner}>
-              <View style={styles.listeningDot} />
-              <View>
-                <Text style={styles.listeningTitle}>LISTENING FOR BUMP</Text>
-                <Text style={styles.listeningDesc}>BLE peripheral advertising • Bump detection active</Text>
+              <View style={styles.listeningLeft}>
+                <PulsingDot color={Colors.secondary} size={10} />
+                <Text style={styles.listeningText}>LISTENING FOR BUMP</Text>
               </View>
+              <MaterialCommunityIcons name="access-point" size={16} color={Colors.secondary} />
             </View>
           )}
         </View>
 
-        {/* Incoming notification */}
-        {incomingMsg && (
-          <View style={styles.incomingCard}>
-            <View style={styles.incomingIconBox}>
-              <Ionicons name="flash" size={22} color={Colors.green} />
-            </View>
-            <View>
-              <Text style={styles.incomingTitle}>PAYMENT INCOMING</Text>
-              <Text style={styles.incomingDesc}>{incomingMsg}</Text>
-            </View>
-          </View>
-        )}
-
-        {/* Encryption badge */}
-        <View style={styles.encBadge}>
-          <Ionicons name="shield-checkmark" size={13} color={Colors.textTertiary} />
-          <Text style={styles.encText}>AES-256-GCM  •  END-TO-END ENCRYPTED</Text>
+        {/* Security label */}
+        <View style={styles.securityRow}>
+          <Ionicons name="lock-closed" size={12} color={Colors.onSurfaceVariant} />
+          <Text style={styles.securityText}>AES-256-GCM • END-TO-END ENCRYPTED</Text>
         </View>
-
-        <View style={{ height: 30 }} />
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: Colors.bg },
-
-  header: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingHorizontal: Spacing.lg, paddingVertical: 12,
-  },
-  backBtn: { flexDirection: 'row', alignItems: 'center', gap: 2, width: 70 },
-  backBtnText: { ...Fonts.labelMd, color: Colors.blueLight },
-  headerCenter: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  headerSignal: { color: Colors.blueLight, ...Fonts.labelMd },
-  headerTitle: { color: Colors.textPrimary, ...Fonts.headlineSm, letterSpacing: 1.5 },
-
-  scroll: { flex: 1 },
-  content: { paddingHorizontal: Spacing.lg, paddingBottom: 30 },
-
-  overlineLabel: { ...Fonts.labelMd, color: Colors.blueLight, marginBottom: 6 },
-  pageTitle: {
-    color: Colors.textPrimary, fontFamily: 'SpaceGrotesk_700Bold',
-    fontSize: 30, letterSpacing: 0.5, marginBottom: 20,
-  },
-
-  card: {
-    backgroundColor: Colors.card, borderRadius: Radius.lg, padding: 16, marginBottom: 14,
-  },
-  cardLabel: { ...Fonts.labelMd, color: Colors.textTertiary, marginBottom: 12 },
-
-  qrWrapper: { alignItems: 'center', marginBottom: 16 },
-  qrBox: {
-    backgroundColor: Colors.card2, borderRadius: Radius.md,
-    padding: 16,
-  },
-  qrPlaceholder: {
-    width: 212, height: 212, alignItems: 'center', justifyContent: 'center', gap: 10,
-  },
-  qrPlaceholderText: { ...Fonts.bodyMd, color: Colors.textTertiary },
-
-  addressBox: {
-    backgroundColor: Colors.card2, borderRadius: Radius.sm, padding: 12, marginBottom: 12,
-  },
-  addressText: {
-    ...Fonts.mono, color: Colors.textSecondary,
-    lineHeight: 18, textAlign: 'center',
-  },
-
-  shareBtn: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
-    gap: 8, paddingVertical: 12, backgroundColor: Colors.blueFill,
-    borderRadius: Radius.md,
-  },
-  shareBtnText: { ...Fonts.labelMd, color: Colors.blueLight },
-
-  bumpRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  bumpIconBox: {
-    width: 44, height: 44, backgroundColor: Colors.orangeFill,
-    borderRadius: Radius.md, justifyContent: 'center', alignItems: 'center',
-  },
-  bumpInfo: { flex: 1 },
-  bumpTitle: { color: Colors.textPrimary, ...Fonts.titleLg, marginBottom: 3 },
-  bumpDesc: { ...Fonts.bodySm, color: Colors.textTertiary, lineHeight: 16 },
-
-  listeningBanner: {
-    flexDirection: 'row', alignItems: 'center', gap: 12,
-    backgroundColor: Colors.blueFill, borderRadius: Radius.sm,
-    padding: 12, marginTop: 14,
-  },
-  listeningDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: Colors.blueLight },
-  listeningTitle: { ...Fonts.labelMd, color: Colors.blueLight, marginBottom: 2 },
-  listeningDesc: { ...Fonts.labelSm, color: Colors.textSecondary },
-
-  incomingCard: {
-    flexDirection: 'row', alignItems: 'center', gap: 14,
-    backgroundColor: Colors.greenFill, borderRadius: Radius.lg, padding: 16, marginBottom: 14,
-  },
-  incomingIconBox: {
-    width: 44, height: 44, backgroundColor: Colors.card2,
-    borderRadius: Radius.md, justifyContent: 'center', alignItems: 'center',
-  },
-  incomingTitle: { ...Fonts.labelMd, color: Colors.green, marginBottom: 4 },
-  incomingDesc: { ...Fonts.bodyMd, color: Colors.textSecondary },
-
-  encBadge: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
-    backgroundColor: Colors.card, borderRadius: Radius.md, padding: 12,
-  },
-  encText: { ...Fonts.labelSm, color: Colors.textTertiary },
+  root: { flex: 1, backgroundColor: Colors.background },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingVertical: 12 },
+  backBtn: { width: 40, height: 40, borderRadius: 9999, alignItems: 'center', justifyContent: 'center' },
+  headerTitle: { fontSize: 17, fontWeight: '700', color: Colors.primaryContainer, letterSpacing: 1, fontFamily: 'SpaceGrotesk_700Bold' },
+  scroll: { paddingHorizontal: 20, paddingTop: 8, gap: 16 },
+  qrCard: { backgroundColor: Colors.surfaceContainer, borderRadius: 16, borderWidth: 1, borderColor: Colors.white15, padding: 24, alignItems: 'center', gap: 18, overflow: 'hidden' },
+  qrCardBg: { ...StyleSheet.absoluteFillObject, backgroundColor: Colors.primaryContainer, opacity: 0.03 },
+  walletLabel: { fontSize: 9, color: Colors.onSurfaceVariant, letterSpacing: 2.5, textTransform: 'uppercase', fontFamily: 'Inter_500Medium' },
+  qrWrapper: { alignItems: 'center', justifyContent: 'center', padding: 4 },
+  qrGlow: { ...StyleSheet.absoluteFillObject, backgroundColor: Colors.primaryContainer, opacity: 0.12, borderRadius: 16 },
+  qrBox: { backgroundColor: '#FFFFFF', padding: 12, borderRadius: 12, shadowColor: Colors.primaryContainer, shadowOffset: { width: 0, height: 0 }, shadowOpacity: 0.2, shadowRadius: 24, elevation: 8 },
+  addrBox: { backgroundColor: Colors.surface, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 10, borderWidth: 1, borderColor: Colors.white15, width: '100%' },
+  addrText: { fontSize: 11, color: Colors.primaryContainer, letterSpacing: 0.5, textAlign: 'center', fontFamily: 'SpaceGrotesk_500Medium' },
+  shareBtn: { width: '100%', borderRadius: 12, overflow: 'hidden' },
+  shareGradient: { height: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+  shareText: { fontSize: 13, fontWeight: '700', color: Colors.onPrimary, letterSpacing: 1.5, textTransform: 'uppercase', fontFamily: 'SpaceGrotesk_700Bold' },
+  bumpCard: { backgroundColor: Colors.surfaceContainer, borderRadius: 16, borderWidth: 1, borderColor: Colors.white15, overflow: 'hidden' },
+  bumpTop: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', padding: 20, gap: 16 },
+  bumpInfo: { flex: 1, gap: 6 },
+  bumpTitle: { fontSize: 16, fontWeight: '700', color: Colors.onSurface, letterSpacing: 0.5, textTransform: 'uppercase', fontFamily: 'SpaceGrotesk_700Bold' },
+  bumpDesc: { fontSize: 12, color: Colors.onSurfaceVariant, lineHeight: 18, fontFamily: 'Inter_400Regular' },
+  listeningBanner: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingVertical: 12, backgroundColor: 'rgba(71,32,202,0.15)', borderTopWidth: 1, borderTopColor: Colors.white5 },
+  listeningLeft: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  listeningText: { fontSize: 11, fontWeight: '700', color: Colors.secondary, letterSpacing: 1.5, textTransform: 'uppercase', fontFamily: 'SpaceGrotesk_700Bold' },
+  securityRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, opacity: 0.4 },
+  securityText: { fontSize: 9, color: Colors.onSurfaceVariant, letterSpacing: 1.5, textTransform: 'uppercase', fontFamily: 'Inter_400Regular' },
 });
