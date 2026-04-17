@@ -1,8 +1,9 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Modal, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons, Ionicons } from '@expo/vector-icons';
+import { useState } from 'react';
 import { Colors } from '../../src/constants/colors';
 import { BottomNav } from '../../src/components/BottomNav';
 import { GhostCard } from '../../src/components/GhostCard';
@@ -17,6 +18,7 @@ export default function WalletScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const headerH = insets.top + 56;
+  const [sheetVisible, setSheetVisible] = useState(false);
 
   return (
     <View style={styles.root}>
@@ -44,13 +46,13 @@ export default function WalletScreen() {
         <GhostCard variant="lowest" style={styles.bumpCard}>
           <View style={styles.bumpInner}>
             <View style={styles.bumpTitleBlock}>
-              <Text style={styles.bumpTitle}>Initialize Protocol</Text>
-              <Text style={styles.bumpSubtitle}>Broadcast encrypted heartbeat to surrounding mesh nodes</Text>
+              <Text style={styles.bumpTitle}>Send or Bump</Text>
+              <Text style={styles.bumpSubtitle}>Tap to choose — proximity bump or manual transfer</Text>
             </View>
 
             <TouchableOpacity
               activeOpacity={0.85}
-              onPress={() => router.push('/bump')}
+              onPress={() => setSheetVisible(true)}
               style={styles.bumpBtnWrapper}
             >
               <View style={styles.bumpGlow} />
@@ -60,8 +62,8 @@ export default function WalletScreen() {
                 end={{ x: 1, y: 1 }}
                 style={styles.bumpBtn}
               >
-                <MaterialCommunityIcons name="lightning-bolt" size={48} color={Colors.onPrimary} />
-                <Text style={styles.bumpBtnText}>BUMP</Text>
+                <MaterialCommunityIcons name="transfer" size={48} color={Colors.onPrimary} />
+                <Text style={styles.bumpBtnText}>TRANSFER</Text>
               </LinearGradient>
             </TouchableOpacity>
 
@@ -79,7 +81,71 @@ export default function WalletScreen() {
             </View>
           </View>
         </GhostCard>
+        <TouchableOpacity
+          activeOpacity={0.85}
+          onPress={() => router.push('/receive')}
+          style={styles.receiveBtn}
+        >
+          <Ionicons name="arrow-down" size={20} color={Colors.primaryContainer} />
+          <Text style={[styles.actionBtnText, { color: Colors.primaryContainer }]}>RECEIVE</Text>
+        </TouchableOpacity>
 
+        {/* Transfer bottom sheet */}
+        <Modal
+          visible={sheetVisible}
+          transparent
+          animationType="slide"
+          onRequestClose={() => setSheetVisible(false)}
+        >
+          <TouchableOpacity
+            style={styles.sheetBackdrop}
+            activeOpacity={1}
+            onPress={() => setSheetVisible(false)}
+          />
+          <View style={[styles.sheet, { paddingBottom: insets.bottom + 24 }]}>
+            <View style={styles.sheetHandle} />
+            <Text style={styles.sheetTitle}>Transfer Mode</Text>
+            <Text style={styles.sheetSub}>Choose how you want to send ETH</Text>
+
+            <View style={styles.sheetOptions}>
+              {/* BUMP option */}
+              <TouchableOpacity
+                activeOpacity={0.85}
+                onPress={() => { setSheetVisible(false); router.push({ pathname: '/send', params: { mode: 'bump' } }); }}
+                style={styles.sheetOption}
+              >
+                <LinearGradient
+                  colors={[Colors.primary, Colors.primaryContainer]}
+                  start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
+                  style={styles.sheetOptionIconBg}
+                >
+                  <MaterialCommunityIcons name="lightning-bolt" size={28} color={Colors.onPrimary} />
+                </LinearGradient>
+                <Text style={styles.sheetOptionLabel}>BUMP</Text>
+                <Text style={styles.sheetOptionDesc}>Proximity transfer{'\n'}via BLE handshake</Text>
+              </TouchableOpacity>
+
+              <View style={styles.sheetDivider} />
+
+              {/* SEND option */}
+              <TouchableOpacity
+                activeOpacity={0.85}
+                onPress={() => { setSheetVisible(false); router.push('/send'); }}
+                style={styles.sheetOption}
+              >
+                <View style={styles.sheetOptionIconBgGhost}>
+                  <Ionicons name="arrow-up" size={28} color={Colors.primaryContainer} />
+                </View>
+                <Text style={styles.sheetOptionLabel}>SEND</Text>
+                <Text style={styles.sheetOptionDesc}>Manual transfer{'\n'}enter amount first</Text>
+              </TouchableOpacity>
+            </View>
+
+            <TouchableOpacity onPress={() => setSheetVisible(false)} style={styles.sheetCancel}>
+              <Text style={styles.sheetCancelText}>CANCEL</Text>
+            </TouchableOpacity>
+          </View>
+        </Modal>
         {/* Mesh Integrity */}
         <GhostCard style={styles.meshCard}>
           <View style={styles.meshInner}>
@@ -150,32 +216,7 @@ export default function WalletScreen() {
         </GhostCard>
 
         {/* Send / Receive */}
-        <View style={styles.actionRow}>
-          <TouchableOpacity
-            activeOpacity={0.85}
-            onPress={() => router.push('/send')}
-            style={styles.actionBtnWrapper}
-          >
-            <LinearGradient
-              colors={[Colors.primary, Colors.primaryContainer]}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={styles.actionBtn}
-            >
-              <Ionicons name="arrow-up" size={20} color={Colors.onPrimary} />
-              <Text style={styles.actionBtnText}>SEND</Text>
-            </LinearGradient>
-          </TouchableOpacity>
 
-          <TouchableOpacity
-            activeOpacity={0.85}
-            onPress={() => router.push('/receive')}
-            style={[styles.actionBtnWrapper, styles.actionBtnGhost]}
-          >
-            <Ionicons name="arrow-down" size={20} color={Colors.primaryContainer} />
-            <Text style={[styles.actionBtnText, { color: Colors.primaryContainer }]}>RECEIVE</Text>
-          </TouchableOpacity>
-        </View>
       </ScrollView>
 
       <BottomNav activeTab="wallet" />
@@ -255,9 +296,49 @@ const styles = StyleSheet.create({
   activityLabel: { fontSize: 13, fontWeight: '500', color: Colors.onSurface, fontFamily: 'Inter_500Medium' },
   activitySub: { fontSize: 10, color: Colors.onSurfaceVariant, fontFamily: 'Inter_400Regular' },
   activityValue: { fontSize: 13, fontWeight: '700', fontFamily: 'SpaceGrotesk_700Bold' },
-  actionRow: { flexDirection: 'row', gap: 12 },
-  actionBtnWrapper: { flex: 1, borderRadius: 12, overflow: 'hidden' },
-  actionBtn: { height: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
-  actionBtnGhost: { backgroundColor: Colors.surfaceContainer, borderWidth: 1, borderColor: Colors.primaryContainer, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', height: 52 },
+  receiveBtn: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+    height: 52, borderRadius: 12, gap: 8,
+    backgroundColor: Colors.surfaceContainer,
+    borderWidth: 1, borderColor: Colors.primaryContainer,
+  },
   actionBtnText: { fontSize: 13, fontWeight: '700', color: Colors.onPrimary, letterSpacing: 1.5, textTransform: 'uppercase', fontFamily: 'SpaceGrotesk_700Bold' },
+  sheetBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)' },
+  sheet: {
+    backgroundColor: Colors.surfaceContainerLow,
+    borderTopLeftRadius: 28, borderTopRightRadius: 28,
+    borderTopWidth: 1, borderColor: Colors.white15,
+    paddingTop: 12, paddingHorizontal: 24,
+    gap: 16,
+  },
+  sheetHandle: {
+    width: 40, height: 4, borderRadius: 9999,
+    backgroundColor: Colors.outline, opacity: 0.4,
+    alignSelf: 'center', marginBottom: 8,
+  },
+  sheetTitle: { fontSize: 20, fontWeight: '700', color: Colors.onSurface, fontFamily: 'SpaceGrotesk_700Bold', textAlign: 'center' },
+  sheetSub: { fontSize: 12, color: Colors.onSurfaceVariant, fontFamily: 'Inter_400Regular', textAlign: 'center', marginTop: -8 },
+  sheetOptions: {
+    flexDirection: 'row', gap: 12,
+    backgroundColor: Colors.surfaceContainerHigh,
+    borderRadius: 20, padding: 16,
+    borderWidth: 1, borderColor: Colors.white15,
+  },
+  sheetOption: { flex: 1, alignItems: 'center', gap: 10 },
+  sheetDivider: { width: 1, backgroundColor: Colors.white15 },
+  sheetOptionIconBg: {
+    width: 64, height: 64, borderRadius: 9999,
+    alignItems: 'center', justifyContent: 'center',
+    shadowColor: Colors.primaryContainer, shadowOffset: { width: 0, height: 0 }, shadowOpacity: 0.4, shadowRadius: 16, elevation: 8,
+  },
+  sheetOptionIconBgGhost: {
+    width: 64, height: 64, borderRadius: 9999,
+    alignItems: 'center', justifyContent: 'center',
+    borderWidth: 1.5, borderColor: Colors.primaryContainer,
+    backgroundColor: 'rgba(0,229,204,0.08)',
+  },
+  sheetOptionLabel: { fontSize: 14, fontWeight: '700', color: Colors.onSurface, letterSpacing: 1.5, fontFamily: 'SpaceGrotesk_700Bold' },
+  sheetOptionDesc: { fontSize: 11, color: Colors.onSurfaceVariant, fontFamily: 'Inter_400Regular', textAlign: 'center', lineHeight: 16 },
+  sheetCancel: { alignItems: 'center', paddingVertical: 12 },
+  sheetCancelText: { fontSize: 12, color: Colors.outline, letterSpacing: 1.5, textTransform: 'uppercase', fontFamily: 'Inter_500Medium' },
 });

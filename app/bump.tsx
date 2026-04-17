@@ -1,4 +1,4 @@
-import { useRouter } from 'expo-router';
+import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef } from 'react';
 import { Animated, Easing, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -40,6 +40,8 @@ function PingRing({ delay = 0 }: { delay?: number }) {
 export default function BumpScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { amount } = useLocalSearchParams<{ amount?: string }>();
+  const displayAmount = amount && amount !== '0' ? amount : '0.00';
 
   // Sync icon rotation
   const spinAnim = useRef(new Animated.Value(0)).current;
@@ -129,7 +131,7 @@ export default function BumpScreen() {
             </View>
           </View>
           <View style={styles.txAmountBlock}>
-            <Text style={styles.txAmount}>0.042</Text>
+            <Text style={styles.txAmount}>{displayAmount}</Text>
             <Text style={styles.txCurrency}>ETH</Text>
           </View>
         </View>

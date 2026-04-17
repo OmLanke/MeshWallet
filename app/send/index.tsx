@@ -1,5 +1,5 @@
 import { LinearGradient } from 'expo-linear-gradient';
-import { useRouter } from 'expo-router';
+import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import {
   Animated,
@@ -21,6 +21,8 @@ const KEYS = ['1','2','3','4','5','6','7','8','9','.','0','⌫'];
 export default function SendAmountScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { mode } = useLocalSearchParams<{ mode?: string }>();
+  const isBump = mode === 'bump';
   const [amount, setAmount] = useState('0');
 
   const cursorAnim = useRef(new Animated.Value(1)).current;
@@ -68,7 +70,7 @@ export default function SendAmountScreen() {
       {/* Protocol label */}
       <View style={styles.labelBlock}>
         <Text style={styles.protocolLabel}>TRANSACTION PROTOCOL</Text>
-        <Text style={styles.screenTitle}>SEND PAYMENT</Text>
+        <Text style={styles.screenTitle}>{isBump ? 'BUMP PAYMENT' : 'SEND PAYMENT'}</Text>
       </View>
 
       {/* Amount display */}
@@ -125,7 +127,13 @@ export default function SendAmountScreen() {
       <View style={[styles.footer, { paddingBottom: insets.bottom + 20 }]}>
         <TouchableOpacity
           activeOpacity={0.85}
-          onPress={() => router.push({ pathname: '/send/pairing', params: { amount } })}
+          onPress={() => {
+            if (isBump) {
+              router.push({ pathname: '/bump', params: { amount } });
+            } else {
+              router.push({ pathname: '/send/pairing', params: { amount } });
+            }
+          }}
           style={styles.ctaBtn}
         >
           <LinearGradient
@@ -133,7 +141,7 @@ export default function SendAmountScreen() {
             start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
             style={styles.ctaGradient}
           >
-            <Text style={styles.ctaText}>READY TO BUMP</Text>
+            <Text style={styles.ctaText}>{isBump ? 'BUMP TO PAIR' : 'FIND PEER'}</Text>
           </LinearGradient>
         </TouchableOpacity>
       </View>
@@ -161,8 +169,8 @@ const styles = StyleSheet.create({
   infoIconBg: { width: 40, height: 40, borderRadius: 9999, backgroundColor: 'rgba(113,255,232,0.10)', alignItems: 'center', justifyContent: 'center' },
   infoRowLabel: { fontSize: 9, color: 'rgba(185,202,197,0.5)', letterSpacing: 2, textTransform: 'uppercase', fontFamily: 'Inter_400Regular' },
   infoRowValue: { fontSize: 13, fontWeight: '500', color: Colors.onSurface, fontFamily: 'Inter_500Medium' },
-  numpad: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 20, gap: 4 },
-  numKey: { width: '31%', height: 60, alignItems: 'center', justifyContent: 'center', borderRadius: 12, marginHorizontal: '1%' },
+  numpad: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 20 },
+  numKey: { width: '33.33%', height: 60, alignItems: 'center', justifyContent: 'center', borderRadius: 12 },
   numKeyText: { fontSize: 24, fontWeight: '700', color: Colors.onSurface, fontFamily: 'SpaceGrotesk_700Bold' },
   footer: { paddingHorizontal: 20, paddingTop: 8 },
   ctaBtn: { borderRadius: 16, overflow: 'hidden', shadowColor: Colors.primaryContainer, shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.3, shadowRadius: 20, elevation: 8 },
