@@ -8,6 +8,7 @@ import { Colors } from '../../src/constants/colors';
 import { BottomNav } from '../../src/components/BottomNav';
 import { GhostCard } from '../../src/components/GhostCard';
 import { Header } from '../../src/components/Header';
+import { useWallet } from '../../src/context/WalletContext';
 
 const ACTIVITY = [
   { id: '1', type: 'out', label: 'Broadcast Signal Sent', sub: 'Node ID: MK-992-X', value: '+0.002 ETH', valueColor: Colors.onSurface },
@@ -19,6 +20,7 @@ export default function WalletScreen() {
   const insets = useSafeAreaInsets();
   const headerH = insets.top + 56;
   const [sheetVisible, setSheetVisible] = useState(false);
+  const { balance, displayAddress, isConnected, isWrongNetwork, connect } = useWallet();
 
   return (
     <View style={styles.root}>
@@ -32,13 +34,27 @@ export default function WalletScreen() {
         contentContainerStyle={[styles.scroll, { paddingTop: headerH + 16, paddingBottom: 140 }]}
         showsVerticalScrollIndicator={false}
       >
+        {/* Wrong network banner */}
+        {isWrongNetwork && (
+          <View style={styles.wrongNetBanner}>
+            <Ionicons name="warning-outline" size={14} color={Colors.tertiary} />
+            <Text style={styles.wrongNetText}>Switch to Sepolia in your wallet</Text>
+          </View>
+        )}
+
         {/* Balance */}
         <View style={styles.balanceSection}>
           <Text style={styles.balanceLabel}>TOTAL SECURED ASSETS</Text>
-          <Text style={styles.balance}>42,912.84</Text>
+          <Text style={styles.balance}>{balance}</Text>
           <View style={styles.balanceRow}>
             <Text style={styles.balanceCurrency}>ETH</Text>
-            <Text style={styles.balanceChange}>+2.4%</Text>
+            {displayAddress ? (
+              <Text style={styles.balanceAddr}>{displayAddress}</Text>
+            ) : (
+              <TouchableOpacity onPress={connect}>
+                <Text style={styles.connectHint}>Connect wallet</Text>
+              </TouchableOpacity>
+            )}
           </View>
         </View>
 
@@ -232,6 +248,13 @@ const styles = StyleSheet.create({
     borderWidth: 1, borderColor: Colors.white15,
     alignItems: 'center', justifyContent: 'center',
   },
+  wrongNetBanner: {
+    flexDirection: 'row', alignItems: 'center', gap: 8,
+    backgroundColor: 'rgba(249,188,72,0.1)', borderWidth: 1,
+    borderColor: 'rgba(249,188,72,0.25)', borderRadius: 10,
+    paddingHorizontal: 14, paddingVertical: 10,
+  },
+  wrongNetText: { fontSize: 12, color: Colors.tertiary, fontFamily: 'Inter_500Medium', flex: 1 },
   balanceSection: { alignItems: 'center', paddingVertical: 8, gap: 4 },
   balanceLabel: {
     fontSize: 10, color: Colors.onSurfaceVariant, letterSpacing: 2.5,
@@ -244,7 +267,8 @@ const styles = StyleSheet.create({
   },
   balanceRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   balanceCurrency: { fontSize: 18, fontWeight: '500', color: Colors.onSurfaceVariant, fontFamily: 'SpaceGrotesk_500Medium' },
-  balanceChange: { fontSize: 14, fontWeight: '500', color: Colors.primary, fontFamily: 'Inter_500Medium' },
+  balanceAddr: { fontSize: 12, color: Colors.onSurfaceVariant, fontFamily: 'SpaceGrotesk_500Medium', opacity: 0.7 },
+  connectHint: { fontSize: 12, color: Colors.primaryContainer, fontFamily: 'Inter_500Medium', textDecorationLine: 'underline' },
   bumpCard: { overflow: 'visible' },
   bumpInner: { alignItems: 'center', paddingVertical: 28, paddingHorizontal: 20, gap: 24 },
   bumpTitleBlock: { alignItems: 'center', gap: 6 },

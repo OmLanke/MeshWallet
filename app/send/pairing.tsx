@@ -24,7 +24,12 @@ export default function PairingScreen() {
       setProgress(val);
       if (val >= 100) {
         clearInterval(interval);
-        setTimeout(() => router.push({ pathname: '/send/confirm', params: { amount } }), 400);
+        // Pass the discovered peer address — in production this comes from BLE handshake
+        const peerAddress = '0x742d35Cc6634C0532925a3b8D4C9C5141b30B78C';
+        setTimeout(
+          () => router.push({ pathname: '/send/confirm', params: { amount, recipient: peerAddress } }),
+          400,
+        );
       }
     }, 40);
     return () => clearInterval(interval);

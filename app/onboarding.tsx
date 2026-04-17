@@ -12,6 +12,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Colors } from '../src/constants/colors';
+import { useWallet } from '../src/context/WalletContext';
 
 function PingRing({ delay = 0, maxScale = 1.6 }: { delay?: number; maxScale?: number }) {
   const anim = useRef(new Animated.Value(0)).current;
@@ -58,6 +59,12 @@ const CHIPS: { icon: string; label: string }[] = [
 export default function OnboardingScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { connect, isConnected } = useWallet();
+
+  // If user already connected (e.g. returning), skip onboarding
+  useEffect(() => {
+    if (isConnected) router.replace('/master-key');
+  }, [isConnected]);
 
   return (
     <View style={styles.root}>
@@ -69,7 +76,6 @@ export default function OnboardingScreen() {
       <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
         <MaterialCommunityIcons name="shield-account" size={22} color={Colors.primaryContainer} />
         <Text style={styles.headerTitle}>MEINKAMPF</Text>
-        <Text style={styles.headerSub}>Onboarding v1.0.4</Text>
       </View>
       <View style={styles.headerLine} />
 
@@ -113,10 +119,10 @@ export default function OnboardingScreen() {
       <View style={[styles.footer, { paddingBottom: insets.bottom + 20 }]}>
         <TouchableOpacity
           activeOpacity={0.85}
-          onPress={() => router.replace('/master-key')}
+          onPress={connect}
           style={styles.ctaBtn}
         >
-          <Text style={styles.ctaText}>INITIALIZE VAULT</Text>
+          <Text style={styles.ctaText}>CONNECT WALLET</Text>
         </TouchableOpacity>
         <Text style={styles.footerNote}>SECURE SESSION AUTHORIZED • NO DATA LEAVES DEVICE</Text>
       </View>

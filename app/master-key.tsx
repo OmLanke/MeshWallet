@@ -5,10 +5,12 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons, Ionicons } from '@expo/vector-icons';
 import { Colors } from '../src/constants/colors';
 import { AmbienceLayer } from '../src/components/AmbienceLayer';
+import { useWallet } from '../src/context/WalletContext';
 
 export default function MasterKeyScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { address, displayAddress, balance } = useWallet();
 
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
@@ -18,7 +20,6 @@ export default function MasterKeyScreen() {
       <View style={styles.header}>
         <MaterialCommunityIcons name="shield-account" size={22} color={Colors.primaryContainer} />
         <Text style={styles.headerTitle}>MEINKAMPF</Text>
-        <Text style={styles.headerSub}>Secure Terminal</Text>
       </View>
 
       <View style={styles.center}>
@@ -47,12 +48,15 @@ export default function MasterKeyScreen() {
               <View style={styles.fingerprintBg}>
                 <MaterialCommunityIcons name="fingerprint" size={22} color={Colors.primaryContainer} />
               </View>
-              <Text style={styles.keyValue}>0x71C...E8F1</Text>
+              <Text style={styles.keyValue}>{displayAddress || '0x···'}</Text>
             </View>
             <View style={styles.authRow}>
               <Ionicons name="checkmark-circle" size={12} color={Colors.primaryContainer} />
-              <Text style={styles.authText}>AUTHENTICATION CONFIRMED</Text>
+              <Text style={styles.authText}>WALLET CONNECTED • SEPOLIA</Text>
             </View>
+            {balance !== '0.000000' && (
+              <Text style={styles.balanceHint}>{balance} ETH</Text>
+            )}
           </View>
 
           <Text style={styles.description}>
@@ -265,6 +269,13 @@ const styles = StyleSheet.create({
     letterSpacing: 2,
     textTransform: 'uppercase',
     fontFamily: 'SpaceGrotesk_700Bold',
+  },
+  balanceHint: {
+    fontSize: 13,
+    color: Colors.primaryContainer,
+    fontFamily: 'SpaceGrotesk_500Medium',
+    letterSpacing: 0.5,
+    marginTop: 2,
   },
   secondaryLink: {
     fontSize: 10,

@@ -1,19 +1,42 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { Ionicons } from '@expo/vector-icons';
+import { useState } from 'react';
 import { Colors } from '../../src/constants/colors';
 import { PulsingDot } from '../../src/components/PulsingDot';
-
-const ETH_TO_USD = 2307.5;
+import { useWallet } from '../../src/context/WalletContext';
+import { shortAddress, ethToUsd } from '../../src/lib/ethereum';
 
 export default function ConfirmScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { amount } = useLocalSearchParams<{ amount: string }>();
+  const { amount, recipient } = useLocalSearchParams<{ amount: string; recipient: string }>();
+  const { sendTransaction, isConnected } = useWallet();
+  const [sending, setSending] = useState(false);
+
   const eth = parseFloat(amount || '0');
-  const usd = (eth * ETH_TO_USD).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const usd = ethToUsd(amount || '0');
+  const recipientAddr = recipient || '0x742d35Cc6634C0532925a3b8D4C9C5141b30B78C';
+
+  async function handleConfirm() {
+    if (!isConnected) {
+      Alert.alert('Not Connected', 'Please connect your wallet first.');
+      return;
+    }
+    setSending(true);
+    try {
+      await sendTransaction({ to: recipientAddr, amountEth: amount });
+      router.push('/send/success');
+    } catch (e: any) {
+      if (e?.message !== 'Wrong network') {
+        Alert.alert('Transaction Failed', e?.message ?? 'Something went wrong.');
+      }
+    } finally {
+      setSending(false);
+    }
+  }
 
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
@@ -49,7 +72,7 @@ export default function ConfirmScreen() {
           <View style={styles.recipientRow}>
             <View>
               <Text style={styles.detailLabel}>RECIPIENT</Text>
-              <Text style={styles.recipientAddr}>0xa8...d2f</Text>
+              <Text style={styles.recipientAddr}>{shortAddress(recipientAddr)}</Text>
             </View>
             <Ionicons name="shield-checkmark-outline" size={18} color="rgba(185,202,197,0.3)" />
           </View>
@@ -91,8 +114,9 @@ export default function ConfirmScreen() {
       {/* Action buttons */}
       <View style={[styles.actions, { paddingBottom: insets.bottom + 20 }]}>
         <TouchableOpacity
-          activeOpacity={0.85}
-          onPress={() => router.push('/send/success')}
+          activeOpacity={sending ? 1 : 0.85}
+          disabled={sending}
+          onPress={handleConfirm}
           style={styles.confirmBtn}
         >
           <LinearGradient
@@ -100,7 +124,11 @@ export default function ConfirmScreen() {
             start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
             style={styles.confirmGradient}
           >
-            <Text style={styles.confirmText}>CONFIRM & BROADCAST</Text>
+            {sending ? (
+              <ActivityIndicator color={Colors.onPrimary} />
+            ) : (
+              <Text style={styles.confirmText}>CONFIRM & BROADCAST</Text>
+            )}
           </LinearGradient>
         </TouchableOpacity>
 

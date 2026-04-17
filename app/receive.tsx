@@ -7,17 +7,20 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Colors } from '../src/constants/colors';
 import { PulsingDot } from '../src/components/PulsingDot';
+import { useWallet } from '../src/context/WalletContext';
 
-const WALLET_ADDRESS = '0x71C24497e1147076A76E4B5d9f001A848A14E8F1';
+const PLACEHOLDER_ADDRESS = '0x0000000000000000000000000000000000000000';
 
 export default function ReceiveScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const [bumpActive, setBumpActive] = useState(true);
+  const { address } = useWallet();
+  const walletAddress = address ?? PLACEHOLDER_ADDRESS;
 
   const handleShare = async () => {
     try {
-      await Share.share({ message: WALLET_ADDRESS });
+      await Share.share({ message: walletAddress });
     } catch {}
   };
 
@@ -45,7 +48,7 @@ export default function ReceiveScreen() {
             <View style={styles.qrGlow} />
             <View style={styles.qrBox}>
               <QRCode
-                value={WALLET_ADDRESS}
+                value={walletAddress}
                 size={160}
                 color="#000000"
                 backgroundColor="#FFFFFF"
@@ -55,7 +58,7 @@ export default function ReceiveScreen() {
 
           <View style={styles.addrBox}>
             <Text style={styles.addrText} selectable numberOfLines={2}>
-              {WALLET_ADDRESS}
+              {walletAddress}
             </Text>
           </View>
 

@@ -19,7 +19,8 @@ const TRANSACTIONS = {
   ],
 };
 
-function TxCard({ tx }: { tx: (typeof TRANSACTIONS.today)[0] }) {
+type TxItem = (typeof TRANSACTIONS.today | typeof TRANSACTIONS.yesterday)[number];
+function TxCard({ tx }: { tx: TxItem }) {
   const router = useRouter();
   return (
     <TouchableOpacity

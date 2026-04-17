@@ -13,6 +13,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { Colors } from '../../src/constants/colors';
 import { AmbienceLayer } from '../../src/components/AmbienceLayer';
+import { useWallet } from '../../src/context/WalletContext';
 
 const ETH_TO_USD = 2307.5;
 
@@ -24,6 +25,11 @@ export default function SendAmountScreen() {
   const { mode } = useLocalSearchParams<{ mode?: string }>();
   const isBump = mode === 'bump';
   const [amount, setAmount] = useState('0');
+  const { balance, isConnected } = useWallet();
+
+  const amountNum = parseFloat(amount || '0');
+  const balanceNum = parseFloat(balance || '0');
+  const insufficient = isConnected && amountNum > 0 && amountNum > balanceNum;
 
   const cursorAnim = useRef(new Animated.Value(1)).current;
   useEffect(() => {
@@ -77,10 +83,16 @@ export default function SendAmountScreen() {
       <View style={styles.amountBlock}>
         <View style={styles.amountRow}>
           <Text style={styles.ethSymbol}>Ξ</Text>
-          <Text style={styles.amountText}>{amount}</Text>
+          <Text style={[styles.amountText, insufficient && { color: Colors.error }]}>{amount}</Text>
           <Animated.View style={[styles.cursor, { opacity: cursorAnim }]} />
         </View>
         <Text style={styles.usdText}>≈ $ {usd} USD</Text>
+        {isConnected && (
+          <Text style={[styles.balanceHint, insufficient && { color: Colors.error }]}>
+            {insufficient ? 'Insufficient balance — ' : 'Available: '}
+            {balance} ETH
+          </Text>
+        )}
       </View>
 
       {/* Info rows */}
@@ -126,7 +138,8 @@ export default function SendAmountScreen() {
       {/* CTA */}
       <View style={[styles.footer, { paddingBottom: insets.bottom + 20 }]}>
         <TouchableOpacity
-          activeOpacity={0.85}
+          activeOpacity={insufficient ? 1 : 0.85}
+          disabled={insufficient || amountNum === 0}
           onPress={() => {
             if (isBump) {
               router.push({ pathname: '/bump', params: { amount } });
@@ -134,7 +147,7 @@ export default function SendAmountScreen() {
               router.push({ pathname: '/send/pairing', params: { amount } });
             }
           }}
-          style={styles.ctaBtn}
+          style={[styles.ctaBtn, (insufficient || amountNum === 0) && { opacity: 0.45 }]}
         >
           <LinearGradient
             colors={[Colors.primary, Colors.primaryContainer]}
@@ -164,6 +177,7 @@ const styles = StyleSheet.create({
   amountText: { fontSize: 64, fontWeight: '700', color: Colors.onSurface, letterSpacing: -2, fontFamily: 'SpaceGrotesk_700Bold' },
   cursor: { width: 3, height: 52, backgroundColor: Colors.primary, borderRadius: 2, marginLeft: 2 },
   usdText: { fontSize: 14, color: Colors.onSurfaceVariant, fontFamily: 'Inter_500Medium' },
+  balanceHint: { fontSize: 11, color: Colors.onSurfaceVariant, fontFamily: 'Inter_400Regular', marginTop: 4 },
   infoRows: { paddingHorizontal: 20, gap: 10, marginBottom: 8 },
   infoRow: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 12, backgroundColor: Colors.surfaceContainerLow, borderWidth: 1, borderColor: 'rgba(255,255,255,0.03)' },
   infoIconBg: { width: 40, height: 40, borderRadius: 9999, backgroundColor: 'rgba(113,255,232,0.10)', alignItems: 'center', justifyContent: 'center' },
