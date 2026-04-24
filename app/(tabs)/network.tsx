@@ -1,29 +1,27 @@
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { RefreshControl, ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Circle, G, Line, Svg } from 'react-native-svg';
 import { MaterialCommunityIcons, Ionicons } from '@expo/vector-icons';
 import { Colors } from '../../src/constants/colors';
 import { BottomNav } from '../../src/components/BottomNav';
 import { GhostCard } from '../../src/components/GhostCard';
 import { Header } from '../../src/components/Header';
 import { PulsingDot } from '../../src/components/PulsingDot';
-
-const NODES = [
-  { id: 'A82', x: 35, y: 40, label: 'Node_A82', latency: '0.2ms', size: 6 },
-  { id: 'K91', x: 70, y: 25, label: 'Node_K91', latency: '1.4ms', size: 6 },
-  { id: 'V2', x: 25, y: 75, label: 'Edge_V2', latency: '12.8ms', size: 4 },
-  { id: 'IX', x: 80, y: 65, label: 'Identity_X', latency: 'Active', size: 6 },
-];
-
-const TRAFFIC = [
-  { icon: 'dns', name: 'Node_A82', desc: 'Packet relay success', latency: '0.2ms', pct: 100, color: Colors.primaryContainer },
-  { icon: 'at', name: 'Identity_X', desc: 'Signature verified', latency: 'Stable', pct: 65, color: Colors.tertiaryFixedDim },
-  { icon: 'router', name: 'Edge_V2', desc: 'Encrypted tunnel', latency: '12.8ms', pct: 30, color: '#FF4B4B' },
-];
+import { useMesh } from '../../src/hooks/useMesh';
+import { useState } from 'react';
 
 export default function NetworkScreen() {
   const insets = useSafeAreaInsets();
   const headerH = insets.top + 56;
+  const { relayEnabled, toggleRelay, relayBufferCount, peerCount, events, isScanning } = useMesh();
+  const [refreshing, setRefreshing] = useState(false);
+
+  const onRefresh = () => {
+    setRefreshing(true);
+    setTimeout(() => setRefreshing(false), 1000);
+  };
+
+  const statusLabel = isScanning ? 'SCANNING' : relayEnabled ? 'RELAY ACTIVE' : 'OFFLINE';
+  const statusColor = isScanning ? Colors.primary : relayEnabled ? Colors.primaryContainer : Colors.outline;
 
   return (
     <View style={styles.root}>
@@ -31,141 +29,149 @@ export default function NetworkScreen() {
       <ScrollView
         contentContainerStyle={[styles.scroll, { paddingTop: headerH + 16, paddingBottom: 140 }]}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.primaryContainer} />
+        }
       >
         {/* Hero */}
         <View style={styles.hero}>
           <View>
-            <Text style={styles.heroLabel}>SYSTEM STATUS: OPERATIONAL</Text>
+            <Text style={[styles.heroLabel, { color: statusColor }]}>SYSTEM STATUS: {statusLabel}</Text>
             <Text style={styles.heroTitle}>Mesh Network</Text>
           </View>
           <View style={styles.heroBadges}>
             <View style={styles.heroBadge}>
-              <PulsingDot color={Colors.primary} size={8} />
-              <Text style={styles.heroBadgeText}>SECURE LINK</Text>
+              <PulsingDot color={isScanning ? Colors.primary : Colors.outline} size={8} />
+              <Text style={styles.heroBadgeText}>{isScanning ? 'SCANNING' : 'IDLE'}</Text>
             </View>
             <View style={styles.heroBadge}>
               <MaterialCommunityIcons name="hub" size={14} color={Colors.onSurfaceVariant} />
-              <Text style={styles.heroBadgeText}>14 NODES ACTIVE</Text>
+              <Text style={styles.heroBadgeText}>{peerCount} PEERS ACTIVE</Text>
             </View>
           </View>
         </View>
 
-        {/* Radar visualization */}
-        <GhostCard variant="lowest" style={styles.radarCard}>
-          <View style={styles.radarInner}>
-            {/* Concentric rings */}
-            <View style={[styles.ring, { width: 80, height: 80 }]} />
-            <View style={[styles.ring, { width: 160, height: 160 }]} />
-            <View style={[styles.ring, { width: 240, height: 240 }]} />
-            <View style={[styles.ring, { width: 300, height: 300 }]} />
-
-            {/* Central device */}
-            <View style={styles.centralDevice}>
-              <View style={styles.centralGlow} />
-              <View style={styles.centralCircle}>
-                <Ionicons name="phone-portrait-outline" size={22} color={Colors.primary} />
-              </View>
-              <Text style={styles.centralLabel}>THIS DEVICE</Text>
+        {/* Relay Toggle */}
+        <GhostCard style={styles.relayCard}>
+          <View style={styles.relayInner}>
+            <View style={styles.relayIconBg}>
+              <MaterialCommunityIcons name="router-wireless" size={24} color={Colors.primary} />
             </View>
-
-            {/* Peer dots — positioned as percentage of 300px radar */}
-            {NODES.map((node) => (
-              <View
-                key={node.id}
-                style={[
-                  styles.peerDot,
-                  { left: `${node.x}%`, top: `${node.y}%` },
-                ]}
-              >
-                <PulsingDot color={Colors.primary} size={node.size} />
-              </View>
-            ))}
-
-            {/* Labels */}
-            <View style={styles.radarBottom}>
-              <Text style={styles.gatewayLabel}>Current Gateway</Text>
-              <Text style={styles.gatewayValue}>Berlin_Mesh_Sector_7</Text>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.relayTitle}>BLE Mesh Relay</Text>
+              <Text style={styles.relaySub}>
+                {relayEnabled
+                  ? 'Forwarding packets to nearby devices'
+                  : 'Enable to relay encrypted mesh packets'}
+              </Text>
             </View>
-
-            <TouchableOpacity style={styles.rescanBtn}>
-              <Ionicons name="refresh" size={14} color={Colors.onSurface} />
-              <Text style={styles.rescanText}>RESCAN NODES</Text>
-            </TouchableOpacity>
+            <Switch
+              value={relayEnabled}
+              onValueChange={toggleRelay}
+              trackColor={{ false: Colors.surfaceContainerHighest, true: Colors.primary }}
+              thumbColor={relayEnabled ? Colors.onPrimary : Colors.onSurfaceVariant}
+            />
           </View>
         </GhostCard>
 
-        {/* Stats cards */}
+        {/* Stats */}
         <View style={styles.statsRow}>
-          {/* Relay strength */}
-          <GhostCard style={[styles.statCard, { flex: 1.4 }]}>
+          <GhostCard style={{ flex: 1 }}>
             <View style={styles.statCardInner}>
               <View style={styles.statCardHeader}>
-                <Text style={styles.statCardLabel}>RELAY STRENGTH</Text>
-                <Ionicons name="cellular" size={18} color={Colors.primary} />
+                <Text style={styles.statCardLabel}>RELAY BUFFER</Text>
+                <Ionicons name="layers" size={16} color={Colors.primary} />
               </View>
-              <View style={styles.statValueRow}>
-                <Text style={styles.statBigValue}>98.4</Text>
-                <Text style={styles.statUnit}>dBm</Text>
-              </View>
-              <View style={styles.progressTrack}>
-                <View style={[styles.progressFill, { width: '98.4%' }]} />
-              </View>
+              <Text style={styles.statBigValue}>{relayBufferCount}</Text>
+              <Text style={styles.statUnit}>packets</Text>
             </View>
           </GhostCard>
-
-          {/* Encryption */}
+          <GhostCard style={{ flex: 1 }}>
+            <View style={styles.statCardInner}>
+              <View style={styles.statCardHeader}>
+                <Text style={styles.statCardLabel}>PEERS NEARBY</Text>
+                <Ionicons name="bluetooth" size={16} color={Colors.primary} />
+              </View>
+              <Text style={styles.statBigValue}>{peerCount}</Text>
+              <Text style={styles.statUnit}>devices</Text>
+            </View>
+          </GhostCard>
           <GhostCard style={{ flex: 1 }}>
             <View style={styles.statCardInner}>
               <View style={styles.statCardHeader}>
                 <Text style={styles.statCardLabel}>ENCRYPTION</Text>
                 <Ionicons name="lock-closed" size={16} color={Colors.primary} />
               </View>
-              <Text style={styles.encryptionValue}>AES-256-GCM</Text>
-              <Text style={styles.encryptionSub}>Post-Quantum Enabled</Text>
+              <Text style={styles.encryptionValue}>AES</Text>
+              <Text style={styles.statUnit}>256-GCM</Text>
             </View>
           </GhostCard>
         </View>
 
-        {/* Recent Traffic */}
-        <GhostCard variant="low">
-          <View style={styles.trafficInner}>
-            <Text style={styles.trafficTitle}>RECENT TRAFFIC</Text>
-            {TRAFFIC.map((t) => (
-              <View key={t.name} style={styles.trafficRow}>
-                <View style={styles.trafficIconBg}>
-                  <MaterialCommunityIcons name={t.icon as any} size={16} color={Colors.onSurfaceVariant} />
-                </View>
-                <View style={styles.trafficInfo}>
-                  <Text style={styles.trafficName}>{t.name}</Text>
-                  <Text style={styles.trafficDesc}>{t.desc}</Text>
-                </View>
-                <View style={styles.trafficRight}>
-                  <Text style={styles.trafficLatency}>{t.latency}</Text>
-                  <View style={styles.trafficBar}>
-                    <View style={[styles.trafficFill, { width: `${t.pct}%`, backgroundColor: t.color }]} />
-                  </View>
-                </View>
+        {/* Radar visualization */}
+        <GhostCard variant="lowest" style={styles.radarCard}>
+          <View style={styles.radarInner}>
+            <View style={[styles.ring, { width: 80, height: 80 }]} />
+            <View style={[styles.ring, { width: 160, height: 160 }]} />
+            <View style={[styles.ring, { width: 240, height: 240 }]} />
+
+            {/* Central device */}
+            <View style={styles.centralDevice}>
+              <View style={styles.centralGlow} />
+              <View style={[styles.centralCircle, { borderColor: isScanning ? Colors.primary : Colors.outline }]}>
+                <Ionicons name="phone-portrait-outline" size={22} color={isScanning ? Colors.primary : Colors.onSurfaceVariant} />
               </View>
-            ))}
+              <Text style={styles.centralLabel}>THIS DEVICE</Text>
+            </View>
+
+            <View style={styles.radarBottom}>
+              <Text style={styles.gatewayLabel}>Relay Mode</Text>
+              <Text style={styles.gatewayValue}>{relayEnabled ? 'Active' : 'Inactive'} • {peerCount} Peers</Text>
+            </View>
+
+            <TouchableOpacity style={styles.rescanBtn} onPress={onRefresh}>
+              <Ionicons name="refresh" size={14} color={Colors.onSurface} />
+              <Text style={styles.rescanText}>REFRESH</Text>
+            </TouchableOpacity>
           </View>
         </GhostCard>
 
-        {/* Stats grid */}
-        <View style={styles.metricsGrid}>
-          {[
-            { label: 'PACKET LOSS', value: '0.002%', icon: 'earth' },
-            { label: 'THROUGHPUT', value: '84.1 MB/s', icon: 'speedometer' },
-            { label: 'UPTIME', value: '99.9%', icon: 'time' },
-            { label: 'PEER DISCOVERY', value: 'Enabled', icon: 'hardware-chip' },
-          ].map((m) => (
-            <GhostCard key={m.label} variant="lowest" style={styles.metricCard}>
-              <View style={styles.metricInner}>
-                <Text style={styles.metricLabel}>{m.label}</Text>
-                <Text style={styles.metricValue}>{m.value}</Text>
+        {/* Mesh event log */}
+        <GhostCard variant="low">
+          <View style={styles.trafficInner}>
+            <Text style={styles.trafficTitle}>MESH EVENT LOG</Text>
+            {events.length === 0 ? (
+              <View style={{ alignItems: 'center', paddingVertical: 24, gap: 8 }}>
+                <MaterialCommunityIcons name="timeline-text-outline" size={32} color={Colors.outline} style={{ opacity: 0.5 }} />
+                <Text style={styles.emptyText}>No mesh events yet</Text>
+                <Text style={styles.emptySub}>Events will appear when the mesh relay is active</Text>
               </View>
-            </GhostCard>
-          ))}
-        </View>
+            ) : (
+              events.slice(0, 10).map((ev: import('../../src/store/meshStore').MeshEvent, i: number) => (
+                <View key={i} style={styles.trafficRow}>
+                  <View style={styles.trafficIconBg}>
+                    <MaterialCommunityIcons
+                      name={
+                        ev.type === 'received' ? 'arrow-down' :
+                        ev.type === 'forwarded' ? 'arrow-right' :
+                        ev.type === 'gateway_sync' ? 'cloud-upload' : 'check-circle'
+                      }
+                      size={16}
+                      color={Colors.onSurfaceVariant}
+                    />
+                  </View>
+                  <View style={styles.trafficInfo}>
+                    <Text style={styles.trafficName}>{ev.type.replace(/_/g, ' ').toUpperCase()}</Text>
+                    <Text style={styles.trafficDesc}>{ev.message}</Text>
+                  </View>
+                  <Text style={styles.trafficLatency}>
+                    {new Date(ev.timestamp).toLocaleTimeString()}
+                  </Text>
+                </View>
+              ))
+            )}
+          </View>
+        </GhostCard>
       </ScrollView>
 
       <BottomNav activeTab="network" />
@@ -177,11 +183,23 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: Colors.background },
   scroll: { paddingHorizontal: 20, gap: 16 },
   hero: { gap: 12 },
-  heroLabel: { fontSize: 10, color: Colors.primary, fontWeight: '700', letterSpacing: 2, textTransform: 'uppercase', fontFamily: 'SpaceGrotesk_700Bold' },
+  heroLabel: { fontSize: 10, fontWeight: '700', letterSpacing: 2, textTransform: 'uppercase', fontFamily: 'SpaceGrotesk_700Bold' },
   heroTitle: { fontSize: 36, fontWeight: '700', color: Colors.onSurface, letterSpacing: -1, fontFamily: 'SpaceGrotesk_700Bold' },
   heroBadges: { flexDirection: 'row', gap: 10 },
   heroBadge: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 9999, backgroundColor: Colors.surfaceContainerLow, borderWidth: 1, borderColor: Colors.white5 },
   heroBadgeText: { fontSize: 11, fontWeight: '600', color: Colors.onSurface, fontFamily: 'SpaceGrotesk_500Medium' },
+  relayCard: {},
+  relayInner: { flexDirection: 'row', alignItems: 'center', padding: 16, gap: 14 },
+  relayIconBg: { width: 44, height: 44, borderRadius: 10, backgroundColor: 'rgba(113,255,232,0.10)', alignItems: 'center', justifyContent: 'center' },
+  relayTitle: { fontSize: 16, fontWeight: '700', color: Colors.onSurface, fontFamily: 'SpaceGrotesk_700Bold' },
+  relaySub: { fontSize: 11, color: Colors.onSurfaceVariant, fontFamily: 'Inter_400Regular', marginTop: 2 },
+  statsRow: { flexDirection: 'row', gap: 8 },
+  statCardInner: { padding: 12, gap: 4 },
+  statCardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 },
+  statCardLabel: { fontSize: 8, fontWeight: '700', color: Colors.onSurfaceVariant, letterSpacing: 1.5, textTransform: 'uppercase', fontFamily: 'Inter_500Medium' },
+  statBigValue: { fontSize: 28, fontWeight: '700', color: Colors.onSurface, fontFamily: 'SpaceGrotesk_700Bold' },
+  statUnit: { fontSize: 10, color: Colors.onSurfaceVariant, fontFamily: 'Inter_400Regular' },
+  encryptionValue: { fontSize: 20, fontWeight: '700', color: Colors.onSurface, fontFamily: 'SpaceGrotesk_700Bold' },
   radarCard: { height: 300 },
   radarInner: { flex: 1, alignItems: 'center', justifyContent: 'center', position: 'relative', overflow: 'hidden' },
   ring: { position: 'absolute', borderRadius: 9999, borderWidth: 1, borderColor: 'rgba(255,255,255,0.05)' },
@@ -195,18 +213,6 @@ const styles = StyleSheet.create({
   gatewayValue: { fontSize: 16, fontWeight: '700', color: Colors.onSurface, fontFamily: 'SpaceGrotesk_700Bold' },
   rescanBtn: { position: 'absolute', top: 12, right: 12, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: 'rgba(42,41,47,0.80)', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8, borderWidth: 1, borderColor: Colors.white10 },
   rescanText: { fontSize: 10, fontWeight: '700', color: Colors.onSurface, letterSpacing: 1, fontFamily: 'SpaceGrotesk_700Bold' },
-  statsRow: { flexDirection: 'row', gap: 12 },
-  statCard: {},
-  statCardInner: { padding: 16, gap: 10 },
-  statCardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  statCardLabel: { fontSize: 9, fontWeight: '700', color: Colors.onSurfaceVariant, letterSpacing: 2, textTransform: 'uppercase', fontFamily: 'Inter_500Medium' },
-  statValueRow: { flexDirection: 'row', alignItems: 'baseline', gap: 4 },
-  statBigValue: { fontSize: 40, fontWeight: '700', color: Colors.onSurface, fontFamily: 'SpaceGrotesk_700Bold' },
-  statUnit: { fontSize: 13, color: Colors.onSurfaceVariant, fontFamily: 'SpaceGrotesk_500Medium' },
-  progressTrack: { height: 3, backgroundColor: Colors.surfaceContainer, borderRadius: 9999, overflow: 'hidden' },
-  progressFill: { height: '100%', backgroundColor: Colors.primaryContainer },
-  encryptionValue: { fontSize: 20, fontWeight: '700', color: Colors.onSurface, fontFamily: 'SpaceGrotesk_700Bold' },
-  encryptionSub: { fontSize: 10, color: Colors.onSurfaceVariant, fontFamily: 'Inter_400Regular' },
   trafficInner: { padding: 16, gap: 16 },
   trafficTitle: { fontSize: 9, fontWeight: '700', color: Colors.onSurfaceVariant, letterSpacing: 2.5, textTransform: 'uppercase', fontFamily: 'SpaceGrotesk_700Bold' },
   trafficRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
@@ -214,13 +220,7 @@ const styles = StyleSheet.create({
   trafficInfo: { flex: 1 },
   trafficName: { fontSize: 13, fontWeight: '700', color: Colors.onSurface, fontFamily: 'SpaceGrotesk_700Bold' },
   trafficDesc: { fontSize: 10, color: Colors.onSurfaceVariant, fontFamily: 'Inter_400Regular' },
-  trafficRight: { alignItems: 'flex-end', gap: 4 },
   trafficLatency: { fontSize: 10, fontWeight: '700', color: Colors.onSurfaceVariant, fontFamily: 'SpaceGrotesk_500Medium' },
-  trafficBar: { width: 48, height: 3, backgroundColor: Colors.surfaceContainer, borderRadius: 9999, overflow: 'hidden' },
-  trafficFill: { height: '100%', borderRadius: 9999 },
-  metricsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  metricCard: { width: '47%' },
-  metricInner: { padding: 16, gap: 6 },
-  metricLabel: { fontSize: 8, fontWeight: '700', color: Colors.onSurfaceVariant, letterSpacing: 2, textTransform: 'uppercase', fontFamily: 'Inter_500Medium' },
-  metricValue: { fontSize: 20, fontWeight: '700', color: Colors.onSurface, fontFamily: 'SpaceGrotesk_700Bold' },
+  emptyText: { fontSize: 14, color: Colors.onSurfaceVariant, fontFamily: 'SpaceGrotesk_700Bold' },
+  emptySub: { fontSize: 11, color: Colors.outline, fontFamily: 'Inter_400Regular', textAlign: 'center' },
 });

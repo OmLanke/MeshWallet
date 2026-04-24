@@ -3,11 +3,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useState } from 'react';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import * as SecureStore from 'expo-secure-store';
 import { Colors } from '../../src/constants/colors';
 import { BottomNav } from '../../src/components/BottomNav';
 import { GhostCard } from '../../src/components/GhostCard';
 import { Header } from '../../src/components/Header';
-import { useWallet } from '../../src/context/WalletContext';
+import { useWalletStore } from '../../src/store/walletStore';
+import { useWallet } from '../../src/hooks/useWallet';
 
 export default function ProfileScreen() {
   const insets = useSafeAreaInsets();
@@ -15,16 +17,18 @@ export default function ProfileScreen() {
   const router = useRouter();
   const [meshRelay, setMeshRelay] = useState(true);
   const [autoSync, setAutoSync] = useState(true);
-  const { address, displayAddress, balance, isConnected, connect, disconnect } = useWallet();
+  const { address } = useWalletStore();
+  const { displayAddress, displayBalance } = useWallet();
 
-  async function handleDisconnect() {
-    Alert.alert('Disconnect Wallet', 'Are you sure you want to disconnect?', [
+  async function handleResetWallet() {
+    Alert.alert('Reset Wallet', 'This will delete your private key. This cannot be undone.', [
       { text: 'Cancel', style: 'cancel' },
       {
-        text: 'Disconnect',
+        text: 'Reset',
         style: 'destructive',
         onPress: async () => {
-          await disconnect();
+          await SecureStore.deleteItemAsync('meinkampf_privkey');
+          useWalletStore.getState().reset();
           router.replace('/onboarding');
         },
       },
@@ -44,29 +48,21 @@ export default function ProfileScreen() {
         {/* Wallet card */}
         <GhostCard>
           <View style={styles.sectionInner}>
-            <Text style={styles.sectionLabel}>CONNECTED WALLET</Text>
-            {isConnected ? (
-              <>
-                <View style={styles.walletRow}>
-                  <View style={styles.walletIconBg}>
-                    <Ionicons name="wallet" size={20} color={Colors.primaryContainer} />
-                  </View>
-                  <View style={styles.walletInfo}>
-                    <Text style={styles.walletAddr}>{displayAddress}</Text>
-                    <Text style={styles.walletBalance}>{balance} ETH • Sepolia</Text>
-                  </View>
-                  <View style={styles.connectedDot} />
-                </View>
-                <TouchableOpacity onPress={handleDisconnect} style={styles.disconnectBtn}>
-                  <Ionicons name="log-out-outline" size={16} color={Colors.error} />
-                  <Text style={styles.disconnectText}>DISCONNECT</Text>
-                </TouchableOpacity>
-              </>
-            ) : (
-              <TouchableOpacity onPress={connect} style={styles.connectBtn}>
-                <Text style={styles.connectBtnText}>CONNECT WALLET</Text>
-              </TouchableOpacity>
-            )}
+            <Text style={styles.sectionLabel}>MY WALLET</Text>
+            <View style={styles.walletRow}>
+              <View style={styles.walletIconBg}>
+                <Ionicons name="wallet" size={20} color={Colors.primaryContainer} />
+              </View>
+              <View style={styles.walletInfo}>
+                <Text style={styles.walletAddr}>{displayAddress ?? '—'}</Text>
+                <Text style={styles.walletBalance}>{displayBalance} ETH • Sepolia</Text>
+              </View>
+              <View style={styles.connectedDot} />
+            </View>
+            <TouchableOpacity onPress={handleResetWallet} style={styles.disconnectBtn}>
+              <Ionicons name="trash-outline" size={16} color={Colors.error} />
+              <Text style={styles.disconnectText}>RESET WALLET</Text>
+            </TouchableOpacity>
           </View>
         </GhostCard>
 

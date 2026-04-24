@@ -1,65 +1,54 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Clipboard, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { ethers } from 'ethers';
 import { Colors } from '../../src/constants/colors';
+import { StatusColors, StatusLabels } from '../../constants/design';
 import { PulsingDot } from '../../src/components/PulsingDot';
+import { getAllTransactions, type Transaction } from '../../src/db/TransactionRepo';
 
-const TX_DATA = {
-  status: 'in_mesh',
-  amount: '-0.450',
-  usd: '1,042.80',
-  from: '0x71C2...E8F1',
-  to: '0xa8D4...d2f3',
-  hash: '0x3f7a...9c21',
-  fee: '0.000042 ETH',
-  encrypted: true,
-};
+// Build journey steps based on status
+function buildJourney(status: string) {
+  const steps = [
+    { label: 'QUEUED LOCALLY', key: 'QUEUED_LOCAL' },
+    { label: 'IN MESH RELAY', key: 'IN_MESH' },
+    { label: 'GATEWAY RECEIVED', key: 'GATEWAY_RECEIVED' },
+    { label: 'BROADCAST', key: 'BROADCAST' },
+    { label: 'CONFIRMED', key: 'CONFIRMED' },
+  ];
+  const idx = steps.findIndex((s) => s.key === status);
+  return steps.map((s, i) => ({
+    ...s,
+    stepStatus: i < idx ? 'done' : i === idx ? 'active' : 'pending',
+  }));
+}
 
-const JOURNEY = [
-  { id: 1, label: 'QUEUED LOCALLY', sub: '14:32:01', status: 'done' },
-  { id: 2, label: 'HOP 1 — NODE_77X', sub: '14:32:08', status: 'done' },
-  { id: 3, label: 'HOP 2 — NODE_12A', sub: 'Processing...', status: 'active' },
-  { id: 4, label: 'GATEWAY BROADCAST', sub: 'Pending', status: 'pending' },
-];
-
-function JourneyNode({ item, isLast }: { item: typeof JOURNEY[0]; isLast: boolean }) {
+function JourneyNode({ item, isLast }: { item: ReturnType<typeof buildJourney>[0]; isLast: boolean }) {
   return (
     <View style={styles.journeyItem}>
-      {/* Connector line */}
       {!isLast && <View style={styles.journeyLine} />}
-
-      {/* Node icon */}
       <View style={styles.journeyIconCol}>
-        {item.status === 'done' && (
+        {item.stepStatus === 'done' && (
           <View style={styles.nodeDone}>
             <Ionicons name="checkmark" size={12} color={Colors.onPrimary} />
           </View>
         )}
-        {item.status === 'active' && (
+        {item.stepStatus === 'active' && (
           <View style={styles.nodeActive}>
             <PulsingDot color={Colors.tertiary} size={8} />
           </View>
         )}
-        {item.status === 'pending' && (
-          <View style={styles.nodePending} />
-        )}
+        {item.stepStatus === 'pending' && <View style={styles.nodePending} />}
       </View>
-
-      {/* Label */}
       <View style={styles.journeyTextCol}>
         <Text style={[
           styles.journeyLabel,
-          item.status === 'active' && { color: Colors.tertiary },
-          item.status === 'pending' && { color: Colors.onSurfaceVariant, opacity: 0.5 },
+          item.stepStatus === 'active' && { color: Colors.tertiary },
+          item.stepStatus === 'pending' && { color: Colors.onSurfaceVariant, opacity: 0.4 },
         ]}>
           {item.label}
-        </Text>
-        <Text style={[
-          styles.journeySub,
-          item.status === 'active' && { color: Colors.tertiary, opacity: 0.8 },
-        ]}>
-          {item.sub}
         </Text>
       </View>
     </View>
@@ -70,6 +59,35 @@ export default function TransactionDetailScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams<{ id: string }>();
+  const [tx, setTx] = useState<Transaction | null>(null);
+
+  useEffect(() => {
+    const all = getAllTransactions();
+    const found = all.find((t) => String(t.id) === id);
+    setTx(found ?? null);
+  }, [id]);
+
+  const shortAddr = (addr: string) => addr ? `${addr.slice(0, 6)}···${addr.slice(-4)}` : '—';
+
+  const amountEth = tx
+    ? (() => {
+        try { return parseFloat(ethers.formatEther(BigInt(tx.amount))).toFixed(6); } catch { return tx.amount; }
+      })()
+    : '—';
+
+  if (!tx) {
+    return (
+      <View style={[styles.root, { paddingTop: insets.top, alignItems: 'center', justifyContent: 'center' }]}>
+        <Text style={{ color: Colors.onSurfaceVariant, fontFamily: 'Inter_400Regular' }}>Transaction not found</Text>
+        <TouchableOpacity onPress={() => router.back()} style={{ marginTop: 16, padding: 12 }}>
+          <Text style={{ color: Colors.primaryContainer, fontFamily: 'Inter_500Medium' }}>Go Back</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
+
+  const journey = buildJourney(tx.status);
+  const statusColor = StatusColors[tx.status] ?? Colors.outline;
 
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
@@ -88,26 +106,27 @@ export default function TransactionDetailScreen() {
       >
         {/* Status badge */}
         <View style={styles.statusRow}>
-          <View style={styles.inMeshBadge}>
-            <PulsingDot color={Colors.tertiary} size={8} />
-            <Text style={styles.inMeshText}>IN MESH</Text>
+          <View style={[styles.statusBadge, { borderColor: statusColor, backgroundColor: `${statusColor}18` }]}>
+            <PulsingDot color={statusColor} size={8} />
+            <Text style={[styles.statusText, { color: statusColor }]}>
+              {StatusLabels[tx.status] ?? tx.status}
+            </Text>
           </View>
         </View>
 
         {/* Amount hero */}
         <View style={styles.amountHero}>
-          <Text style={styles.amountText}>{TX_DATA.amount} ETH</Text>
-          <Text style={styles.amountUsd}>≈ ${TX_DATA.usd} USD</Text>
+          <Text style={styles.amountText}>-{amountEth} ETH</Text>
+          <Text style={styles.amountSub}>{new Date(tx.timestamp).toLocaleString()}</Text>
         </View>
 
         {/* Packet Journey */}
         <View style={styles.journeyCard}>
           <View style={styles.journeyCardBg} />
           <Text style={styles.sectionLabel}>PACKET JOURNEY</Text>
-
           <View style={styles.journeyList}>
-            {JOURNEY.map((item, i) => (
-              <JourneyNode key={item.id} item={item} isLast={i === JOURNEY.length - 1} />
+            {journey.map((item, i) => (
+              <JourneyNode key={item.key} item={item} isLast={i === journey.length - 1} />
             ))}
           </View>
         </View>
@@ -118,35 +137,45 @@ export default function TransactionDetailScreen() {
 
           <View style={styles.detailRow}>
             <Text style={styles.detailLabel}>FROM</Text>
-            <Text style={styles.detailValue}>{TX_DATA.from}</Text>
+            <Text style={styles.detailValue}>{shortAddr(tx.from_address)}</Text>
           </View>
           <View style={styles.detailDivider} />
 
           <View style={styles.detailRow}>
             <Text style={styles.detailLabel}>TO</Text>
-            <Text style={styles.detailValue}>{TX_DATA.to}</Text>
+            <Text style={styles.detailValue}>{shortAddr(tx.to_address)}</Text>
           </View>
           <View style={styles.detailDivider} />
 
           <View style={styles.detailRow}>
-            <Text style={styles.detailLabel}>TX HASH</Text>
-            <View style={styles.hashRow}>
-              <Text style={[styles.detailValue, { color: Colors.primaryContainer }]}>{TX_DATA.hash}</Text>
-              <TouchableOpacity>
-                <Ionicons name="copy-outline" size={14} color={Colors.onSurfaceVariant} />
-              </TouchableOpacity>
-              <TouchableOpacity>
-                <Ionicons name="open-outline" size={14} color={Colors.onSurfaceVariant} />
-              </TouchableOpacity>
-            </View>
+            <Text style={styles.detailLabel}>NONCE</Text>
+            <Text style={styles.detailValue}>{tx.nonce}</Text>
           </View>
           <View style={styles.detailDivider} />
 
           <View style={styles.detailRow}>
-            <Text style={styles.detailLabel}>FEE</Text>
-            <Text style={styles.detailValue}>{TX_DATA.fee}</Text>
+            <Text style={styles.detailLabel}>CHAIN</Text>
+            <Text style={styles.detailValue}>Sepolia ({tx.chain_id})</Text>
           </View>
           <View style={styles.detailDivider} />
+
+          {tx.tx_hash ? (
+            <>
+              <View style={styles.detailRow}>
+                <Text style={styles.detailLabel}>TX HASH</Text>
+                <TouchableOpacity
+                  style={styles.hashRow}
+                  onPress={() => Clipboard.setString(tx.tx_hash ?? '')}
+                >
+                  <Text style={[styles.detailValue, { color: Colors.primaryContainer }]}>
+                    {tx.tx_hash.slice(0, 10)}···
+                  </Text>
+                  <Ionicons name="copy-outline" size={14} color={Colors.onSurfaceVariant} />
+                </TouchableOpacity>
+              </View>
+              <View style={styles.detailDivider} />
+            </>
+          ) : null}
 
           <View style={styles.detailRow}>
             <Text style={styles.detailLabel}>ENCRYPTED</Text>
@@ -181,20 +210,16 @@ const styles = StyleSheet.create({
   backBtn: { width: 40, height: 40, borderRadius: 9999, alignItems: 'center', justifyContent: 'center' },
   headerTitle: { fontSize: 14, fontWeight: '700', color: Colors.primaryContainer, letterSpacing: 2, fontFamily: 'SpaceGrotesk_700Bold' },
   scroll: { paddingHorizontal: 20, paddingTop: 8, gap: 16 },
-
   statusRow: { alignItems: 'center' },
-  inMeshBadge: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 9999, backgroundColor: 'rgba(249,188,72,0.12)', borderWidth: 1, borderColor: 'rgba(249,188,72,0.25)' },
-  inMeshText: { fontSize: 11, fontWeight: '700', color: Colors.tertiary, letterSpacing: 1.5, textTransform: 'uppercase', fontFamily: 'SpaceGrotesk_700Bold' },
-
+  statusBadge: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 9999, borderWidth: 1 },
+  statusText: { fontSize: 11, fontWeight: '700', letterSpacing: 1.5, textTransform: 'uppercase', fontFamily: 'SpaceGrotesk_700Bold' },
   amountHero: { alignItems: 'center', paddingVertical: 8, gap: 6 },
-  amountText: { fontSize: 44, fontWeight: '700', color: Colors.onSurface, letterSpacing: -1.5, fontFamily: 'SpaceGrotesk_700Bold' },
-  amountUsd: { fontSize: 14, color: Colors.onSurfaceVariant, fontFamily: 'Inter_400Regular' },
-
+  amountText: { fontSize: 44, fontWeight: '700', color: Colors.error, letterSpacing: -1.5, fontFamily: 'SpaceGrotesk_700Bold' },
+  amountSub: { fontSize: 12, color: Colors.onSurfaceVariant, fontFamily: 'Inter_400Regular' },
   journeyCard: { backgroundColor: Colors.surfaceContainer, borderRadius: 16, borderWidth: 1, borderColor: Colors.white15, padding: 20, gap: 16, overflow: 'hidden' },
   journeyCardBg: { ...StyleSheet.absoluteFillObject, backgroundColor: Colors.primaryContainer, opacity: 0.02 },
   sectionLabel: { fontSize: 9, fontWeight: '700', color: Colors.onSurfaceVariant, letterSpacing: 2.5, textTransform: 'uppercase', fontFamily: 'Inter_500Medium' },
   journeyList: { gap: 0 },
-
   journeyItem: { flexDirection: 'row', alignItems: 'flex-start', gap: 16, paddingVertical: 10 },
   journeyLine: { position: 'absolute', left: 19, top: 34, bottom: -10, width: 2, backgroundColor: Colors.white15, zIndex: 0 },
   journeyIconCol: { width: 40, alignItems: 'center', paddingTop: 2, zIndex: 1 },
@@ -203,8 +228,6 @@ const styles = StyleSheet.create({
   nodePending: { width: 28, height: 28, borderRadius: 14, backgroundColor: Colors.surfaceContainerHighest, borderWidth: 1, borderColor: Colors.white15 },
   journeyTextCol: { flex: 1, paddingTop: 4, gap: 3 },
   journeyLabel: { fontSize: 12, fontWeight: '700', color: Colors.onSurface, letterSpacing: 0.5, fontFamily: 'SpaceGrotesk_700Bold' },
-  journeySub: { fontSize: 10, color: Colors.onSurfaceVariant, fontFamily: 'Inter_400Regular' },
-
   detailCard: { backgroundColor: Colors.surfaceContainer, borderRadius: 16, borderWidth: 1, borderColor: Colors.white15, padding: 20, gap: 12 },
   detailRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   detailDivider: { height: 1, backgroundColor: Colors.white5 },
@@ -213,7 +236,6 @@ const styles = StyleSheet.create({
   hashRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   encRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   encDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: Colors.secondary },
-
   stealthCard: { borderRadius: 16, borderWidth: 1, borderColor: 'rgba(201,191,255,0.2)', backgroundColor: 'rgba(71,32,202,0.1)', overflow: 'hidden' },
   stealthAccent: { position: 'absolute', left: 0, top: 0, bottom: 0, width: 3, backgroundColor: Colors.secondary },
   stealthContent: { flexDirection: 'row', alignItems: 'flex-start', gap: 14, padding: 16, paddingLeft: 20 },

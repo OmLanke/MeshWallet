@@ -5,7 +5,7 @@ module.exports = function (api) {
   // react-native-reanimated/plugin removed — not using Reanimated
 
   return {
-    presets: [['babel-preset-expo', { jsxImportSource: 'nativewind' }], 'nativewind/babel'],
+    presets: [['babel-preset-expo', { jsxImportSource: 'nativewind', worklets: false, reanimated: false }], 'nativewind/babel'],
 
     plugins,
   };

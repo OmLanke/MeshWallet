@@ -1,11 +1,13 @@
 import { useRouter, useLocalSearchParams } from 'expo-router';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
 import { Colors } from '../src/constants/colors';
+import { useBump } from '../src/hooks/useBump';
+import { startPairingMode, stopPairingMode } from '../src/ble/PairingService';
 
 function PingRing({ delay = 0 }: { delay?: number }) {
   const anim = useRef(new Animated.Value(0)).current;
@@ -42,6 +44,25 @@ export default function BumpScreen() {
   const insets = useSafeAreaInsets();
   const { amount } = useLocalSearchParams<{ amount?: string }>();
   const displayAmount = amount && amount !== '0' ? amount : '0.00';
+  const { bumpState, startListening, stopListening } = useBump();
+
+  // Start bump detection + BLE pairing on mount
+  useEffect(() => {
+    startListening();
+    startPairingMode((deviceId, _peerName) => {
+      stopListening();
+      stopPairingMode();
+      if (amount && parseFloat(amount) > 0) {
+        router.replace({ pathname: '/send/confirm', params: { amount, recipient: deviceId } });
+      } else {
+        router.replace({ pathname: '/send', params: { mode: 'bump' } });
+      }
+    });
+    return () => {
+      stopListening();
+      stopPairingMode();
+    };
+  }, []);
 
   // Sync icon rotation
   const spinAnim = useRef(new Animated.Value(0)).current;
@@ -113,8 +134,14 @@ export default function BumpScreen() {
 
       {/* Heading */}
       <View style={styles.textBlock}>
-        <Text style={styles.heading}>Bring phones together</Text>
-        <Text style={styles.subheading}>Hold devices face-to-face and bump to initiate a secure BLE handshake</Text>
+        <Text style={styles.heading}>
+          {bumpState === 'bumped' ? 'Bump detected!' : 'Bring phones together'}
+        </Text>
+        <Text style={styles.subheading}>
+          {bumpState === 'bumped'
+            ? 'Pairing with nearby device via BLE…'
+            : 'Hold devices face-to-face and bump to initiate a secure BLE handshake'}
+        </Text>
       </View>
 
       {/* Transaction glass card */}

@@ -6,6 +6,7 @@ import { Svg, Circle } from 'react-native-svg';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors } from '../../src/constants/colors';
 import { AmbienceLayer } from '../../src/components/AmbienceLayer';
+import { startPairingMode, stopPairingMode } from '../../src/ble/PairingService';
 
 const RADIUS = 90;
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
@@ -15,24 +16,41 @@ export default function PairingScreen() {
   const insets = useSafeAreaInsets();
   const { amount } = useLocalSearchParams<{ amount: string }>();
   const [progress, setProgress] = useState(0);
+  const [pairingStatus, setPairingStatus] = useState<'scanning' | 'found' | 'timeout'>('scanning');
 
-  // Simulate BLE pairing progress
   useEffect(() => {
+    let cancelled = false;
+    // Animate the progress ring to show activity
     let val = 0;
     const interval = setInterval(() => {
-      val += 1;
-      setProgress(val);
-      if (val >= 100) {
-        clearInterval(interval);
-        // Pass the discovered peer address — in production this comes from BLE handshake
-        const peerAddress = '0x742d35Cc6634C0532925a3b8D4C9C5141b30B78C';
-        setTimeout(
-          () => router.push({ pathname: '/send/confirm', params: { amount, recipient: peerAddress } }),
-          400,
-        );
-      }
-    }, 40);
-    return () => clearInterval(interval);
+      val = Math.min(val + 0.5, 95);
+      if (!cancelled) setProgress(Math.round(val));
+    }, 80);
+
+    startPairingMode((deviceId, _peerName) => {
+      if (cancelled) return;
+      clearInterval(interval);
+      setProgress(100);
+      setPairingStatus('found');
+      setTimeout(() => {
+        router.push({ pathname: '/send/confirm', params: { amount, recipient: deviceId } });
+      }, 400);
+    });
+
+    // Timeout after 30s
+    const timeout = setTimeout(() => {
+      if (cancelled) return;
+      clearInterval(interval);
+      setPairingStatus('timeout');
+      stopPairingMode();
+    }, 30000);
+
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+      clearTimeout(timeout);
+      stopPairingMode();
+    };
   }, []);
 
   const strokeDash = CIRCUMFERENCE * (1 - progress / 100);
@@ -87,7 +105,9 @@ export default function PairingScreen() {
           {/* Center text */}
           <View style={styles.arcCenter}>
             <Text style={styles.progressPct}>{progress}%</Text>
-            <Text style={styles.syncLabel}>SYNCING...</Text>
+            <Text style={styles.syncLabel}>
+              {pairingStatus === 'found' ? 'PEER FOUND!' : pairingStatus === 'timeout' ? 'TIMED OUT' : 'SCANNING...'}
+            </Text>
           </View>
         </View>
 
@@ -129,11 +149,22 @@ export default function PairingScreen() {
         </View>
       </View>
 
-      {/* Abort */}
+      {/* Abort / Retry */}
       <View style={[styles.footer, { paddingBottom: insets.bottom + 20 }]}>
-        <TouchableOpacity onPress={() => router.replace('/(tabs)/wallet')} style={styles.abortBtn}>
-          <Text style={styles.abortText}>ABORT TRANSACTION</Text>
-        </TouchableOpacity>
+        {pairingStatus === 'timeout' ? (
+          <View style={{ gap: 12 }}>
+            <Text style={{ textAlign: 'center', color: Colors.error, fontSize: 13, fontFamily: 'Inter_400Regular' }}>
+              No peer found within 30 seconds
+            </Text>
+            <TouchableOpacity onPress={() => router.replace('/(tabs)/wallet')} style={styles.abortBtn}>
+              <Text style={styles.abortText}>GO BACK</Text>
+            </TouchableOpacity>
+          </View>
+        ) : (
+          <TouchableOpacity onPress={() => router.replace('/(tabs)/wallet')} style={styles.abortBtn}>
+            <Text style={styles.abortText}>ABORT TRANSACTION</Text>
+          </TouchableOpacity>
+        )}
       </View>
     </View>
   );

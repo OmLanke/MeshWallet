@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Animated,
   Easing,
@@ -8,11 +8,15 @@ import {
   Text,
   TouchableOpacity,
   View,
+  ActivityIndicator,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Colors } from '../src/constants/colors';
-import { useWallet } from '../src/context/WalletContext';
+import { generateAndStoreKeyPair, hasKeys, getPublicKey, deriveAddress } from '../src/crypto/KeyManager';
+import { useWalletStore } from '../src/store/walletStore';
+import { bytesToHex } from '@noble/hashes/utils';
 
 function PingRing({ delay = 0, maxScale = 1.6 }: { delay?: number; maxScale?: number }) {
   const anim = useRef(new Animated.Value(0)).current;
@@ -59,12 +63,36 @@ const CHIPS: { icon: string; label: string }[] = [
 export default function OnboardingScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { connect, isConnected } = useWallet();
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  // If user already connected (e.g. returning), skip onboarding
+  // If user already has keys, skip onboarding
   useEffect(() => {
-    if (isConnected) router.replace('/master-key');
-  }, [isConnected]);
+    hasKeys().then((exists) => {
+      if (exists) {
+        getPublicKey().then((pubKey) => {
+          if (pubKey) {
+            const address = deriveAddress(pubKey);
+            useWalletStore.getState().setWallet(address, bytesToHex(pubKey));
+          }
+          router.replace('/(tabs)/wallet');
+        });
+      }
+    });
+  }, []);
+
+  async function handleCreateWallet() {
+    setLoading(true);
+    setError(null);
+    try {
+      const { address, publicKey } = await generateAndStoreKeyPair();
+      useWalletStore.getState().setWallet(address, publicKey);
+      router.replace('/(tabs)/wallet');
+    } catch (e) {
+      setError('Failed to generate wallet. Please try again.');
+      setLoading(false);
+    }
+  }
 
   return (
     <View style={styles.root}>
@@ -115,16 +143,29 @@ export default function OnboardingScreen() {
         </View>
       </ScrollView>
 
-      {/* Footer — solid bg, no LinearGradient */}
+      {/* Footer */}
       <View style={[styles.footer, { paddingBottom: insets.bottom + 20 }]}>
+        {error && <Text style={styles.errorText}>{error}</Text>}
         <TouchableOpacity
           activeOpacity={0.85}
-          onPress={connect}
-          style={styles.ctaBtn}
+          onPress={handleCreateWallet}
+          disabled={loading}
+          style={styles.ctaBtnWrapper}
         >
-          <Text style={styles.ctaText}>CONNECT WALLET</Text>
+          <LinearGradient
+            colors={[Colors.primary, Colors.primaryContainer]}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={styles.ctaBtn}
+          >
+            {loading ? (
+              <ActivityIndicator color={Colors.onPrimary} size="small" />
+            ) : (
+              <Text style={styles.ctaText}>CREATE MY WALLET</Text>
+            )}
+          </LinearGradient>
         </TouchableOpacity>
-        <Text style={styles.footerNote}>SECURE SESSION AUTHORIZED • NO DATA LEAVES DEVICE</Text>
+        <Text style={styles.footerNote}>PRIVATE KEY STORED ON DEVICE ONLY • NEVER LEAVES DEVICE</Text>
       </View>
     </View>
   );
@@ -158,13 +199,6 @@ const styles = StyleSheet.create({
     letterSpacing: 0.5,
     fontFamily: 'SpaceGrotesk_700Bold',
     flex: 1,
-  },
-  headerSub: {
-    fontSize: 11,
-    color: Colors.onSurfaceVariant,
-    letterSpacing: 0.5,
-    textTransform: 'uppercase',
-    fontFamily: 'Inter_400Regular',
   },
   headerLine: {
     height: 1,
@@ -272,11 +306,14 @@ const styles = StyleSheet.create({
     gap: 14,
     backgroundColor: Colors.background,
   },
+  ctaBtnWrapper: {
+    width: '100%',
+    borderRadius: 14,
+    overflow: 'hidden',
+  },
   ctaBtn: {
     width: '100%',
     height: 56,
-    borderRadius: 14,
-    backgroundColor: Colors.primaryContainer,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -287,6 +324,12 @@ const styles = StyleSheet.create({
     letterSpacing: 2,
     textTransform: 'uppercase',
     fontFamily: 'SpaceGrotesk_700Bold',
+  },
+  errorText: {
+    fontSize: 13,
+    color: Colors.error,
+    textAlign: 'center',
+    fontFamily: 'Inter_400Regular',
   },
   footerNote: {
     fontSize: 9,

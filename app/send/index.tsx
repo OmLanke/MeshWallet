@@ -13,7 +13,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { Colors } from '../../src/constants/colors';
 import { AmbienceLayer } from '../../src/components/AmbienceLayer';
-import { useWallet } from '../../src/context/WalletContext';
+import { useWallet } from '../../src/hooks/useWallet';
 
 const ETH_TO_USD = 2307.5;
 
@@ -25,11 +25,11 @@ export default function SendAmountScreen() {
   const { mode } = useLocalSearchParams<{ mode?: string }>();
   const isBump = mode === 'bump';
   const [amount, setAmount] = useState('0');
-  const { balance, isConnected } = useWallet();
+  const { displayBalance, isInitialized } = useWallet();
 
   const amountNum = parseFloat(amount || '0');
-  const balanceNum = parseFloat(balance || '0');
-  const insufficient = isConnected && amountNum > 0 && amountNum > balanceNum;
+  const balanceNum = parseFloat(displayBalance || '0');
+  const insufficient = isInitialized && amountNum > 0 && amountNum > balanceNum;
 
   const cursorAnim = useRef(new Animated.Value(1)).current;
   useEffect(() => {
@@ -87,10 +87,10 @@ export default function SendAmountScreen() {
           <Animated.View style={[styles.cursor, { opacity: cursorAnim }]} />
         </View>
         <Text style={styles.usdText}>≈ $ {usd} USD</Text>
-        {isConnected && (
+        {isInitialized && (
           <Text style={[styles.balanceHint, insufficient && { color: Colors.error }]}>
             {insufficient ? 'Insufficient balance — ' : 'Available: '}
-            {balance} ETH
+            {displayBalance} ETH
           </Text>
         )}
       </View>

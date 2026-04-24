@@ -7,7 +7,7 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Colors } from '../src/constants/colors';
 import { PulsingDot } from '../src/components/PulsingDot';
-import { useWallet } from '../src/context/WalletContext';
+import { useWalletStore } from '../src/store/walletStore';
 
 const PLACEHOLDER_ADDRESS = '0x0000000000000000000000000000000000000000';
 
@@ -15,7 +15,7 @@ export default function ReceiveScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const [bumpActive, setBumpActive] = useState(true);
-  const { address } = useWallet();
+  const { address } = useWalletStore();
   const walletAddress = address ?? PLACEHOLDER_ADDRESS;
 
   const handleShare = async () => {

@@ -4,35 +4,93 @@ import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TouchableOpacit
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useState } from 'react';
+import { ethers } from 'ethers';
 import { Colors } from '../../src/constants/colors';
 import { PulsingDot } from '../../src/components/PulsingDot';
-import { useWallet } from '../../src/context/WalletContext';
-import { shortAddress, ethToUsd } from '../../src/lib/ethereum';
+import { useWalletStore } from '../../src/store/walletStore';
+import { signTransaction } from '../../src/crypto/Signer';
+import { insertTransaction } from '../../src/db/TransactionRepo';
+import { getNextNonce, incrementNonce } from '../../src/db/LedgerRepo';
+import { DEFAULT_CHAIN_ID } from '../../constants/chain';
+import { encryptForSender } from '../../src/crypto/Encryptor';
+import { loadPrivateKey } from '../../src/crypto/KeyManager';
+import { MeshPacket } from '../../src/ble/PacketCodec';
+import { useMeshStore } from '../../src/store/meshStore';
+import { bytesToHex } from '@noble/hashes/utils';
 
 export default function ConfirmScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { amount, recipient } = useLocalSearchParams<{ amount: string; recipient: string }>();
-  const { sendTransaction, isConnected } = useWallet();
+  const { address, publicKey } = useWalletStore();
+  const { addToRelayBuffer } = useMeshStore();
   const [sending, setSending] = useState(false);
 
   const eth = parseFloat(amount || '0');
-  const usd = ethToUsd(amount || '0');
-  const recipientAddr = recipient || '0x742d35Cc6634C0532925a3b8D4C9C5141b30B78C';
+  const recipientAddr = recipient || '';
+
+  const shortAddr = (addr: string) => addr ? `${addr.slice(0, 6)}···${addr.slice(-4)}` : '—';
 
   async function handleConfirm() {
-    if (!isConnected) {
-      Alert.alert('Not Connected', 'Please connect your wallet first.');
+    if (!address || !publicKey) {
+      Alert.alert('No Wallet', 'Your wallet is not initialized.');
       return;
     }
     setSending(true);
     try {
-      await sendTransaction({ to: recipientAddr, amountEth: amount });
-      router.push('/send/success');
+      const amountWei = ethers.parseEther(amount).toString();
+      const nonce = getNextNonce(address);
+
+      // Load private key once for both signing and encryption
+      const privKey = await loadPrivateKey();
+      if (!privKey) throw new Error('Private key not found');
+      const privKeyHex = bytesToHex(privKey);
+
+      const signed = await signTransaction({
+        from: address,
+        to: recipientAddr,
+        amount: amountWei,
+        nonce,
+        chainId: DEFAULT_CHAIN_ID,
+        timestamp: Date.now(),
+      });
+
+      // Use the cryptographic txId from the signed transaction
+      const txId = signed.txId.slice(0, 32);
+
+      insertTransaction({
+        id: txId,
+        from_address: address,
+        to_address: recipientAddr,
+        amount: amountWei,
+        nonce,
+        chain_id: DEFAULT_CHAIN_ID,
+        timestamp: Date.now(),
+        signature: signed.signature,
+        status: 'QUEUED_LOCAL',
+        tx_hash: null,
+      });
+
+      incrementNonce(address);
+
+      const payload = JSON.stringify(signed);
+      const encrypted = encryptForSender(payload, privKeyHex);
+
+      const packet: MeshPacket = {
+        packetId: txId.slice(0, 16),
+        ttl: 12,
+        senderPubKey: publicKey,
+        recipientPubKey: '',
+        encryptedPayload: encrypted,
+        relayChain: [],
+        createdAt: Date.now(),
+      };
+
+      addToRelayBuffer(packet);
+
+      router.push({ pathname: '/send/success', params: { amount, recipient: recipientAddr } });
     } catch (e: any) {
-      if (e?.message !== 'Wrong network') {
-        Alert.alert('Transaction Failed', e?.message ?? 'Something went wrong.');
-      }
+      Alert.alert('Transaction Failed', e?.message ?? 'Something went wrong.');
     } finally {
       setSending(false);
     }
@@ -72,7 +130,7 @@ export default function ConfirmScreen() {
           <View style={styles.recipientRow}>
             <View>
               <Text style={styles.detailLabel}>RECIPIENT</Text>
-              <Text style={styles.recipientAddr}>{shortAddress(recipientAddr)}</Text>
+              <Text style={styles.recipientAddr}>{shortAddr(recipientAddr)}</Text>
             </View>
             <Ionicons name="shield-checkmark-outline" size={18} color="rgba(185,202,197,0.3)" />
           </View>
@@ -83,17 +141,12 @@ export default function ConfirmScreen() {
           <View style={styles.amountBlock}>
             <Text style={styles.detailLabel}>AMOUNT TO SEND</Text>
             <Text style={styles.amountText}>{eth.toFixed(4)} ETH</Text>
-            <Text style={styles.amountUsd}>≈ ${usd} USD</Text>
           </View>
 
           <View style={styles.divider} />
 
           {/* Details grid */}
           <View style={styles.detailsGrid}>
-            <View style={styles.detailRow}>
-              <Text style={styles.detailLabel}>NETWORK FEE</Text>
-              <Text style={styles.detailValue}>~0.000042 ETH</Text>
-            </View>
             <View style={styles.detailRow}>
               <Text style={styles.detailLabel}>ENCRYPTION</Text>
               <View style={styles.encryptionValue}>
@@ -102,10 +155,12 @@ export default function ConfirmScreen() {
               </View>
             </View>
             <View style={styles.detailRow}>
-              <Text style={styles.detailLabel}>PEER KEY</Text>
-              <View style={styles.peerKeyBadge}>
-                <Text style={styles.peerKeyText}>0x91F2B...X7A2</Text>
-              </View>
+              <Text style={styles.detailLabel}>RELAY METHOD</Text>
+              <Text style={styles.detailValue}>BLE Mesh</Text>
+            </View>
+            <View style={styles.detailRow}>
+              <Text style={styles.detailLabel}>FROM</Text>
+              <Text style={styles.detailValue}>{address ? shortAddr(address) : '—'}</Text>
             </View>
           </View>
         </View>

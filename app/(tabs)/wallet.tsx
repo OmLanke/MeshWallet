@@ -1,26 +1,41 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
-import { Modal, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import {
+  Modal,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons, Ionicons } from '@expo/vector-icons';
-import { useState } from 'react';
+import { useState, useCallback } from 'react';
+import { ethers } from 'ethers';
 import { Colors } from '../../src/constants/colors';
+import { StatusColors, StatusLabels } from '../../constants/design';
 import { BottomNav } from '../../src/components/BottomNav';
 import { GhostCard } from '../../src/components/GhostCard';
 import { Header } from '../../src/components/Header';
-import { useWallet } from '../../src/context/WalletContext';
-
-const ACTIVITY = [
-  { id: '1', type: 'out', label: 'Broadcast Signal Sent', sub: 'Node ID: MK-992-X', value: '+0.002 ETH', valueColor: Colors.onSurface },
-  { id: '2', type: 'in', label: 'Inbound Peer Handshake', sub: 'Node ID: AN-012-Y', value: 'Verified', valueColor: Colors.onSurfaceVariant },
-];
+import { useWallet } from '../../src/hooks/useWallet';
+import { useTransactionQueue } from '../../src/hooks/useTransactionQueue';
 
 export default function WalletScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const headerH = insets.top + 56;
   const [sheetVisible, setSheetVisible] = useState(false);
-  const { balance, displayAddress, isConnected, isWrongNetwork, connect } = useWallet();
+  const [refreshing, setRefreshing] = useState(false);
+  const { displayAddress, displayBalance, refreshBalance } = useWallet();
+  const { transactions, refresh: refreshTxs } = useTransactionQueue(3);
+
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true);
+    await refreshBalance();
+    refreshTxs();
+    setRefreshing(false);
+  }, [refreshBalance, refreshTxs]);
 
   return (
     <View style={styles.root}>
@@ -33,32 +48,23 @@ export default function WalletScreen() {
       <ScrollView
         contentContainerStyle={[styles.scroll, { paddingTop: headerH + 16, paddingBottom: 140 }]}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.primaryContainer} />
+        }
       >
-        {/* Wrong network banner */}
-        {isWrongNetwork && (
-          <View style={styles.wrongNetBanner}>
-            <Ionicons name="warning-outline" size={14} color={Colors.tertiary} />
-            <Text style={styles.wrongNetText}>Switch to Sepolia in your wallet</Text>
-          </View>
-        )}
-
         {/* Balance */}
         <View style={styles.balanceSection}>
           <Text style={styles.balanceLabel}>TOTAL SECURED ASSETS</Text>
-          <Text style={styles.balance}>{balance}</Text>
+          <Text style={styles.balance}>{displayBalance}</Text>
           <View style={styles.balanceRow}>
             <Text style={styles.balanceCurrency}>ETH</Text>
-            {displayAddress ? (
-              <Text style={styles.balanceAddr}>{displayAddress}</Text>
-            ) : (
-              <TouchableOpacity onPress={connect}>
-                <Text style={styles.connectHint}>Connect wallet</Text>
-              </TouchableOpacity>
-            )}
+            <TouchableOpacity onPress={() => router.push('/ledger')}>
+              <Text style={styles.balanceAddr}>{displayAddress ?? '···'}</Text>
+            </TouchableOpacity>
           </View>
         </View>
 
-        {/* BUMP + stats */}
+        {/* BUMP + send card */}
         <GhostCard variant="lowest" style={styles.bumpCard}>
           <View style={styles.bumpInner}>
             <View style={styles.bumpTitleBlock}>
@@ -82,28 +88,16 @@ export default function WalletScreen() {
                 <Text style={styles.bumpBtnText}>TRANSFER</Text>
               </LinearGradient>
             </TouchableOpacity>
-
-            <View style={styles.statsRow}>
-              {[
-                { label: 'PEERS', value: '14' },
-                { label: 'LATENCY', value: '12ms' },
-                { label: 'ENTROPY', value: '99.2%' },
-              ].map((s) => (
-                <View key={s.label} style={styles.statItem}>
-                  <Text style={styles.statLabel}>{s.label}</Text>
-                  <Text style={styles.statValue}>{s.value}</Text>
-                </View>
-              ))}
-            </View>
           </View>
         </GhostCard>
+
         <TouchableOpacity
           activeOpacity={0.85}
           onPress={() => router.push('/receive')}
           style={styles.receiveBtn}
         >
           <Ionicons name="arrow-down" size={20} color={Colors.primaryContainer} />
-          <Text style={[styles.actionBtnText, { color: Colors.primaryContainer }]}>RECEIVE</Text>
+          <Text style={styles.actionBtnText}>RECEIVE</Text>
         </TouchableOpacity>
 
         {/* Transfer bottom sheet */}
@@ -124,10 +118,9 @@ export default function WalletScreen() {
             <Text style={styles.sheetSub}>Choose how you want to send ETH</Text>
 
             <View style={styles.sheetOptions}>
-              {/* BUMP option */}
               <TouchableOpacity
                 activeOpacity={0.85}
-                onPress={() => { setSheetVisible(false); router.push({ pathname: '/send', params: { mode: 'bump' } }); }}
+                onPress={() => { setSheetVisible(false); router.push('/bump'); }}
                 style={styles.sheetOption}
               >
                 <LinearGradient
@@ -138,12 +131,11 @@ export default function WalletScreen() {
                   <MaterialCommunityIcons name="lightning-bolt" size={28} color={Colors.onPrimary} />
                 </LinearGradient>
                 <Text style={styles.sheetOptionLabel}>BUMP</Text>
-                <Text style={styles.sheetOptionDesc}>Proximity transfer{'\n'}via BLE handshake</Text>
+                <Text style={styles.sheetOptionDesc}>{'Proximity transfer\nvia BLE handshake'}</Text>
               </TouchableOpacity>
 
               <View style={styles.sheetDivider} />
 
-              {/* SEND option */}
               <TouchableOpacity
                 activeOpacity={0.85}
                 onPress={() => { setSheetVisible(false); router.push('/send'); }}
@@ -153,7 +145,7 @@ export default function WalletScreen() {
                   <Ionicons name="arrow-up" size={28} color={Colors.primaryContainer} />
                 </View>
                 <Text style={styles.sheetOptionLabel}>SEND</Text>
-                <Text style={styles.sheetOptionDesc}>Manual transfer{'\n'}enter amount first</Text>
+                <Text style={styles.sheetOptionDesc}>{'Manual transfer\nenter amount first'}</Text>
               </TouchableOpacity>
             </View>
 
@@ -162,76 +154,83 @@ export default function WalletScreen() {
             </TouchableOpacity>
           </View>
         </Modal>
-        {/* Mesh Integrity */}
-        <GhostCard style={styles.meshCard}>
-          <View style={styles.meshInner}>
-            <View style={styles.meshTop}>
-              <View style={styles.meshIconBg}>
-                <MaterialCommunityIcons name="hub" size={22} color={Colors.primary} />
-              </View>
-              <View style={styles.meshBadge}>
-                <Text style={styles.meshBadgeText}>NODE STATUS</Text>
-              </View>
-            </View>
-            <Text style={styles.meshTitle}>Mesh Integrity</Text>
-            <Text style={styles.meshDesc}>
-              System is running on localized P2P mesh architecture. Global uplink suppressed for
-              maximum stealth.
-            </Text>
-            <View style={styles.progressRow}>
-              <Text style={styles.progressLabel}>Sync Progress</Text>
-              <Text style={styles.progressValue}>100%</Text>
-            </View>
-            <View style={styles.progressTrack}>
-              <View style={styles.progressFill} />
-            </View>
-          </View>
-        </GhostCard>
 
-        {/* Info tiles */}
-        <View style={styles.tileRow}>
-          {[
-            { icon: 'wallet-outline', label: 'VAULT ALPHA', value: '12.441 ETH' },
-            { icon: 'shield-checkmark-outline', label: 'ENCRYPTION', value: 'AES-GCM 256' },
-            { icon: 'time-outline', label: 'LAST PULSE', value: '2m ago' },
-          ].map((tile) => (
-            <GhostCard key={tile.label} variant="low" style={styles.tile}>
-              <View style={styles.tileInner}>
-                <View style={styles.tileIconBg}>
-                  <Ionicons name={tile.icon as any} size={20} color={Colors.onSurfaceVariant} />
+        {/* Recent transactions */}
+        {transactions.length > 0 ? (
+          <GhostCard variant="low" style={styles.activityCard}>
+            <View style={styles.activityHeader}>
+              <Text style={styles.activityTitle}>Recent Activity</Text>
+              <TouchableOpacity onPress={() => router.push('/(tabs)/history')}>
+                <Text style={styles.activityExport}>View All</Text>
+              </TouchableOpacity>
+            </View>
+            {transactions.map((tx) => {
+              const amountEth = (() => {
+                try { return parseFloat(ethers.formatEther(BigInt(tx.amount))).toFixed(4); } catch { return tx.amount; }
+              })();
+              return (
+                <TouchableOpacity
+                  key={tx.id}
+                  activeOpacity={0.8}
+                  onPress={() => router.push(`/transaction/${tx.id}`)}
+                  style={styles.activityRow}
+                >
+                  <View style={[styles.activityIcon, { backgroundColor: 'rgba(113,255,232,0.10)' }]}>
+                    <Ionicons name="arrow-up-outline" size={16} color={Colors.primary} />
+                  </View>
+                  <View style={styles.activityInfo}>
+                    <Text style={styles.activityLabel}>
+                      {tx.to_address.slice(0, 6)}···{tx.to_address.slice(-4)}
+                    </Text>
+                    <Text style={styles.activitySub}>
+                      {new Date(tx.timestamp).toLocaleTimeString()}
+                    </Text>
+                  </View>
+                  <View style={{ alignItems: 'flex-end', gap: 4 }}>
+                    <Text style={styles.activityValue}>-{amountEth} ETH</Text>
+                    <View style={[styles.badge, { borderColor: StatusColors[tx.status] ?? Colors.outline }]}>
+                      <View style={[styles.badgeDot, { backgroundColor: StatusColors[tx.status] ?? Colors.outline }]} />
+                      <Text style={[styles.badgeText, { color: StatusColors[tx.status] ?? Colors.onSurfaceVariant }]}>
+                        {StatusLabels[tx.status] ?? tx.status}
+                      </Text>
+                    </View>
+                  </View>
+                </TouchableOpacity>
+              );
+            })}
+          </GhostCard>
+        ) : (
+          <GhostCard variant="low" style={styles.activityCard}>
+            <View style={{ padding: 32, alignItems: 'center', gap: 12 }}>
+              <MaterialCommunityIcons name="transfer" size={40} color={Colors.onSurfaceVariant} style={{ opacity: 0.4 }} />
+              <Text style={styles.activityTitle}>No Transactions Yet</Text>
+              <Text style={{ fontSize: 13, color: Colors.outline, textAlign: 'center', fontFamily: 'Inter_400Regular', lineHeight: 20 }}>
+                Bump or send to create your first offline payment
+              </Text>
+            </View>
+          </GhostCard>
+        )}
+
+        {/* Mesh status */}
+        <TouchableOpacity activeOpacity={0.85} onPress={() => router.push('/(tabs)/network')}>
+          <GhostCard style={styles.meshCard}>
+            <View style={styles.meshInner}>
+              <View style={styles.meshTop}>
+                <View style={styles.meshIconBg}>
+                  <MaterialCommunityIcons name="hub" size={22} color={Colors.primary} />
                 </View>
-                <Text style={styles.tileLabel}>{tile.label}</Text>
-                <Text style={styles.tileValue}>{tile.value}</Text>
+                <View style={styles.meshBadge}>
+                  <Text style={styles.meshBadgeText}>NODE STATUS</Text>
+                </View>
               </View>
-            </GhostCard>
-          ))}
-        </View>
-
-        {/* Network Activity */}
-        <GhostCard variant="low" style={styles.activityCard}>
-          <View style={styles.activityHeader}>
-            <Text style={styles.activityTitle}>Network Activity</Text>
-            <Text style={styles.activityExport}>Export Log</Text>
-          </View>
-          {ACTIVITY.map((item) => (
-            <View key={item.id} style={styles.activityRow}>
-              <View style={[styles.activityIcon, { backgroundColor: item.type === 'out' ? 'rgba(113,255,232,0.10)' : 'rgba(201,191,255,0.10)' }]}>
-                <Ionicons
-                  name={item.type === 'out' ? 'arrow-up-outline' : 'arrow-down-outline'}
-                  size={16}
-                  color={item.type === 'out' ? Colors.primary : Colors.secondary}
-                />
-              </View>
-              <View style={styles.activityInfo}>
-                <Text style={styles.activityLabel}>{item.label}</Text>
-                <Text style={styles.activitySub}>{item.sub}</Text>
-              </View>
-              <Text style={[styles.activityValue, { color: item.valueColor }]}>{item.value}</Text>
+              <Text style={styles.meshTitle}>Mesh Network</Text>
+              <Text style={styles.meshDesc}>
+                Offline-first P2P mesh. All transactions are relayed via nearby devices until
+                internet becomes available.
+              </Text>
             </View>
-          ))}
-        </GhostCard>
-
-        {/* Send / Receive */}
+          </GhostCard>
+        </TouchableOpacity>
 
       </ScrollView>
 
@@ -248,13 +247,6 @@ const styles = StyleSheet.create({
     borderWidth: 1, borderColor: Colors.white15,
     alignItems: 'center', justifyContent: 'center',
   },
-  wrongNetBanner: {
-    flexDirection: 'row', alignItems: 'center', gap: 8,
-    backgroundColor: 'rgba(249,188,72,0.1)', borderWidth: 1,
-    borderColor: 'rgba(249,188,72,0.25)', borderRadius: 10,
-    paddingHorizontal: 14, paddingVertical: 10,
-  },
-  wrongNetText: { fontSize: 12, color: Colors.tertiary, fontFamily: 'Inter_500Medium', flex: 1 },
   balanceSection: { alignItems: 'center', paddingVertical: 8, gap: 4 },
   balanceLabel: {
     fontSize: 10, color: Colors.onSurfaceVariant, letterSpacing: 2.5,
@@ -268,7 +260,6 @@ const styles = StyleSheet.create({
   balanceRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   balanceCurrency: { fontSize: 18, fontWeight: '500', color: Colors.onSurfaceVariant, fontFamily: 'SpaceGrotesk_500Medium' },
   balanceAddr: { fontSize: 12, color: Colors.onSurfaceVariant, fontFamily: 'SpaceGrotesk_500Medium', opacity: 0.7 },
-  connectHint: { fontSize: 12, color: Colors.primaryContainer, fontFamily: 'Inter_500Medium', textDecorationLine: 'underline' },
   bumpCard: { overflow: 'visible' },
   bumpInner: { alignItems: 'center', paddingVertical: 28, paddingHorizontal: 20, gap: 24 },
   bumpTitleBlock: { alignItems: 'center', gap: 6 },
@@ -287,10 +278,6 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 0 }, shadowOpacity: 0.35, shadowRadius: 30, elevation: 12,
   },
   bumpBtnText: { fontSize: 22, fontWeight: '700', color: Colors.onPrimary, letterSpacing: 2, fontFamily: 'SpaceGrotesk_700Bold' },
-  statsRow: { flexDirection: 'row', gap: 40 },
-  statItem: { alignItems: 'center', gap: 4 },
-  statLabel: { fontSize: 9, color: Colors.onSurfaceVariant, letterSpacing: 2, textTransform: 'uppercase', fontFamily: 'Inter_500Medium' },
-  statValue: { fontSize: 18, fontWeight: '700', color: Colors.primaryContainer, fontFamily: 'SpaceGrotesk_700Bold' },
   meshCard: {},
   meshInner: { padding: 20, gap: 10 },
   meshTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
@@ -299,41 +286,19 @@ const styles = StyleSheet.create({
   meshBadgeText: { fontSize: 8, fontWeight: '700', color: Colors.onSurfaceVariant, letterSpacing: 1.5, textTransform: 'uppercase', fontFamily: 'SpaceGrotesk_700Bold' },
   meshTitle: { fontSize: 18, fontWeight: '700', color: Colors.onSurface, fontFamily: 'SpaceGrotesk_700Bold' },
   meshDesc: { fontSize: 12, color: Colors.onSurfaceVariant, lineHeight: 18, fontFamily: 'Inter_400Regular' },
-  progressRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 8 },
-  progressLabel: { fontSize: 11, color: Colors.onSurfaceVariant, fontFamily: 'Inter_400Regular' },
-  progressValue: { fontSize: 11, color: Colors.primaryContainer, fontFamily: 'Inter_500Medium' },
-  progressTrack: { height: 3, backgroundColor: Colors.surfaceContainerHighest, borderRadius: 9999, overflow: 'hidden' },
-  progressFill: { width: '100%', height: '100%', backgroundColor: Colors.primaryContainer },
-  tileRow: { flexDirection: 'row', gap: 10 },
-  tile: { flex: 1 },
-  tileInner: { padding: 14, gap: 6 },
-  tileIconBg: { width: 40, height: 40, borderRadius: 10, backgroundColor: Colors.surfaceContainerHighest, alignItems: 'center', justifyContent: 'center' },
-  tileLabel: { fontSize: 8, color: Colors.onSurfaceVariant, letterSpacing: 1.5, textTransform: 'uppercase', fontFamily: 'Inter_500Medium' },
-  tileValue: { fontSize: 11, fontWeight: '700', color: Colors.onSurface, fontFamily: 'SpaceGrotesk_700Bold' },
-  activityCard: {},
-  activityHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 16, borderBottomWidth: 1, borderBottomColor: Colors.white5 },
-  activityTitle: { fontSize: 15, fontWeight: '700', color: Colors.onSurface, fontFamily: 'SpaceGrotesk_700Bold' },
-  activityExport: { fontSize: 11, color: Colors.primaryContainer, fontFamily: 'Inter_500Medium' },
-  activityRow: { flexDirection: 'row', alignItems: 'center', padding: 14, gap: 12, borderTopWidth: 1, borderTopColor: Colors.white5 },
-  activityIcon: { width: 36, height: 36, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
-  activityInfo: { flex: 1, gap: 2 },
-  activityLabel: { fontSize: 13, fontWeight: '500', color: Colors.onSurface, fontFamily: 'Inter_500Medium' },
-  activitySub: { fontSize: 10, color: Colors.onSurfaceVariant, fontFamily: 'Inter_400Regular' },
-  activityValue: { fontSize: 13, fontWeight: '700', fontFamily: 'SpaceGrotesk_700Bold' },
   receiveBtn: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
     height: 52, borderRadius: 12, gap: 8,
     backgroundColor: Colors.surfaceContainer,
     borderWidth: 1, borderColor: Colors.primaryContainer,
   },
-  actionBtnText: { fontSize: 13, fontWeight: '700', color: Colors.onPrimary, letterSpacing: 1.5, textTransform: 'uppercase', fontFamily: 'SpaceGrotesk_700Bold' },
+  actionBtnText: { fontSize: 13, fontWeight: '700', color: Colors.primaryContainer, letterSpacing: 1.5, textTransform: 'uppercase', fontFamily: 'SpaceGrotesk_700Bold' },
   sheetBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)' },
   sheet: {
     backgroundColor: Colors.surfaceContainerLow,
     borderTopLeftRadius: 28, borderTopRightRadius: 28,
     borderTopWidth: 1, borderColor: Colors.white15,
-    paddingTop: 12, paddingHorizontal: 24,
-    gap: 16,
+    paddingTop: 12, paddingHorizontal: 24, gap: 16,
   },
   sheetHandle: {
     width: 40, height: 4, borderRadius: 9999,
@@ -365,4 +330,20 @@ const styles = StyleSheet.create({
   sheetOptionDesc: { fontSize: 11, color: Colors.onSurfaceVariant, fontFamily: 'Inter_400Regular', textAlign: 'center', lineHeight: 16 },
   sheetCancel: { alignItems: 'center', paddingVertical: 12 },
   sheetCancelText: { fontSize: 12, color: Colors.outline, letterSpacing: 1.5, textTransform: 'uppercase', fontFamily: 'Inter_500Medium' },
+  activityCard: {},
+  activityHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 16, borderBottomWidth: 1, borderBottomColor: Colors.white5 },
+  activityTitle: { fontSize: 15, fontWeight: '700', color: Colors.onSurface, fontFamily: 'SpaceGrotesk_700Bold' },
+  activityExport: { fontSize: 11, color: Colors.primaryContainer, fontFamily: 'Inter_500Medium' },
+  activityRow: { flexDirection: 'row', alignItems: 'center', padding: 14, gap: 12, borderTopWidth: 1, borderTopColor: Colors.white5 },
+  activityIcon: { width: 36, height: 36, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  activityInfo: { flex: 1, gap: 2 },
+  activityLabel: { fontSize: 13, fontWeight: '500', color: Colors.onSurface, fontFamily: 'Inter_500Medium' },
+  activitySub: { fontSize: 10, color: Colors.onSurfaceVariant, fontFamily: 'Inter_400Regular' },
+  activityValue: { fontSize: 13, fontWeight: '700', color: Colors.error, fontFamily: 'SpaceGrotesk_700Bold' },
+  badge: {
+    flexDirection: 'row', alignItems: 'center', gap: 4,
+    borderWidth: 1, borderRadius: 4, paddingHorizontal: 6, paddingVertical: 2,
+  },
+  badgeDot: { width: 5, height: 5, borderRadius: 9999 },
+  badgeText: { fontSize: 8, fontWeight: '700', letterSpacing: 0.5, fontFamily: 'Inter_500Medium' },
 });
