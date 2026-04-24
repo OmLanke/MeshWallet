@@ -6,7 +6,7 @@ import { Svg, Circle } from 'react-native-svg';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors } from '../../src/constants/colors';
 import { AmbienceLayer } from '../../src/components/AmbienceLayer';
-import { startPairingMode, stopPairingMode } from '../../src/ble/PairingService';
+import { startPairingMode, stopPairingMode, startManualPairing } from '../../src/ble/PairingService';
 
 const RADIUS = 90;
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
@@ -17,41 +17,59 @@ export default function PairingScreen() {
   const { amount } = useLocalSearchParams<{ amount: string }>();
   const [progress, setProgress] = useState(0);
   const [pairingStatus, setPairingStatus] = useState<'scanning' | 'found' | 'timeout'>('scanning');
+  const [isManual, setIsManual] = useState(false);
+  const cancelledRef = useRef(false);
+  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  function handlePeerFound(deviceId: string, _peerName: string) {
+    if (cancelledRef.current) return;
+    if (intervalRef.current) clearInterval(intervalRef.current);
+    setProgress(100);
+    setPairingStatus('found');
+    setTimeout(() => {
+      router.push({ pathname: '/send/confirm', params: { amount, recipient: deviceId } });
+    }, 400);
+  }
 
   useEffect(() => {
-    let cancelled = false;
-    // Animate the progress ring to show activity
+    cancelledRef.current = false;
     let val = 0;
-    const interval = setInterval(() => {
+    intervalRef.current = setInterval(() => {
       val = Math.min(val + 0.5, 95);
-      if (!cancelled) setProgress(Math.round(val));
+      if (!cancelledRef.current) setProgress(Math.round(val));
     }, 80);
 
-    startPairingMode((deviceId, _peerName) => {
-      if (cancelled) return;
-      clearInterval(interval);
-      setProgress(100);
-      setPairingStatus('found');
-      setTimeout(() => {
-        router.push({ pathname: '/send/confirm', params: { amount, recipient: deviceId } });
-      }, 400);
-    });
+    startPairingMode(handlePeerFound);
 
-    // Timeout after 30s
     const timeout = setTimeout(() => {
-      if (cancelled) return;
-      clearInterval(interval);
+      if (cancelledRef.current) return;
+      if (intervalRef.current) clearInterval(intervalRef.current);
       setPairingStatus('timeout');
       stopPairingMode();
     }, 30000);
 
     return () => {
-      cancelled = true;
-      clearInterval(interval);
+      cancelledRef.current = true;
+      if (intervalRef.current) clearInterval(intervalRef.current);
       clearTimeout(timeout);
       stopPairingMode();
     };
   }, []);
+
+  function handleManualScan() {
+    if (isManual) return;
+    setIsManual(true);
+    setPairingStatus('scanning');
+    if (intervalRef.current) clearInterval(intervalRef.current);
+    let val = progress;
+    intervalRef.current = setInterval(() => {
+      val = Math.min(val + 0.3, 95);
+      if (!cancelledRef.current) setProgress(Math.round(val));
+    }, 80);
+    startManualPairing(handlePeerFound).catch((err) => {
+      console.warn('[PairingScreen] startManualPairing failed:', err?.message ?? err);
+    });
+  }
 
   const strokeDash = CIRCUMFERENCE * (1 - progress / 100);
 
@@ -106,7 +124,7 @@ export default function PairingScreen() {
           <View style={styles.arcCenter}>
             <Text style={styles.progressPct}>{progress}%</Text>
             <Text style={styles.syncLabel}>
-              {pairingStatus === 'found' ? 'PEER FOUND!' : pairingStatus === 'timeout' ? 'TIMED OUT' : 'SCANNING...'}
+              {pairingStatus === 'found' ? 'PEER FOUND!' : pairingStatus === 'timeout' ? 'TIMED OUT' : isManual ? 'BLE SCAN...' : 'SCANNING...'}
             </Text>
           </View>
         </View>
@@ -140,7 +158,9 @@ export default function PairingScreen() {
           </View>
         </View>
 
-        <Text style={styles.scanningText}>Scanning for kinetic signal</Text>
+        <Text style={styles.scanningText}>
+          {isManual ? 'BLE scan active — open this screen on the other device' : 'Bump phones together, or tap below to scan manually'}
+        </Text>
 
         {/* Address pill */}
         <View style={styles.addrPill}>
@@ -149,21 +169,33 @@ export default function PairingScreen() {
         </View>
       </View>
 
-      {/* Abort / Retry */}
+      {/* Footer */}
       <View style={[styles.footer, { paddingBottom: insets.bottom + 20 }]}>
         {pairingStatus === 'timeout' ? (
           <View style={{ gap: 12 }}>
             <Text style={{ textAlign: 'center', color: Colors.error, fontSize: 13, fontFamily: 'Inter_400Regular' }}>
               No peer found within 30 seconds
             </Text>
+            <TouchableOpacity onPress={handleManualScan} style={styles.manualBtn}>
+              <Ionicons name="bluetooth" size={16} color={Colors.primary} />
+              <Text style={styles.manualText}>SCAN MANUALLY</Text>
+            </TouchableOpacity>
             <TouchableOpacity onPress={() => router.replace('/(tabs)/wallet')} style={styles.abortBtn}>
               <Text style={styles.abortText}>GO BACK</Text>
             </TouchableOpacity>
           </View>
         ) : (
-          <TouchableOpacity onPress={() => router.replace('/(tabs)/wallet')} style={styles.abortBtn}>
-            <Text style={styles.abortText}>ABORT TRANSACTION</Text>
-          </TouchableOpacity>
+          <View style={{ gap: 12 }}>
+            {!isManual && (
+              <TouchableOpacity onPress={handleManualScan} style={styles.manualBtn}>
+                <Ionicons name="bluetooth" size={16} color={Colors.primary} />
+                <Text style={styles.manualText}>SCAN MANUALLY (NO BUMP)</Text>
+              </TouchableOpacity>
+            )}
+            <TouchableOpacity onPress={() => router.replace('/(tabs)/wallet')} style={styles.abortBtn}>
+              <Text style={styles.abortText}>ABORT TRANSACTION</Text>
+            </TouchableOpacity>
+          </View>
         )}
       </View>
     </View>
@@ -188,10 +220,12 @@ const styles = StyleSheet.create({
   phoneLabel: { fontSize: 9, fontWeight: '700', color: Colors.primaryContainer, letterSpacing: 1.5, textTransform: 'uppercase', fontFamily: 'SpaceGrotesk_700Bold' },
   connectDashes: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   dash: { width: 6, height: 2, borderRadius: 1, backgroundColor: 'rgba(0,229,204,0.3)' },
-  scanningText: { fontSize: 12, color: Colors.onSurfaceVariant, fontFamily: 'Inter_400Regular', letterSpacing: 0.5 },
+  scanningText: { fontSize: 12, color: Colors.onSurfaceVariant, fontFamily: 'Inter_400Regular', letterSpacing: 0.5, textAlign: 'center' },
   addrPill: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingVertical: 8, borderRadius: 9999, backgroundColor: Colors.surfaceContainer, borderWidth: 1, borderColor: Colors.white15 },
   addrText: { fontSize: 12, color: Colors.onSurface, fontFamily: 'SpaceGrotesk_500Medium' },
   footer: { paddingHorizontal: 24, paddingTop: 8 },
+  manualBtn: { height: 48, borderRadius: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: 'rgba(0,229,204,0.08)', borderWidth: 1, borderColor: Colors.primary },
+  manualText: { fontSize: 12, fontWeight: '700', color: Colors.primary, letterSpacing: 1.5, textTransform: 'uppercase', fontFamily: 'SpaceGrotesk_700Bold' },
   abortBtn: { height: 48, borderRadius: 12, borderWidth: 1, borderColor: Colors.white15, alignItems: 'center', justifyContent: 'center' },
   abortText: { fontSize: 12, fontWeight: '700', color: Colors.onSurfaceVariant, letterSpacing: 1.5, textTransform: 'uppercase', fontFamily: 'SpaceGrotesk_700Bold' },
 });

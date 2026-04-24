@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ScrollView, Share, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import QRCode from 'react-native-qrcode-svg';
@@ -8,15 +8,44 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Colors } from '../src/constants/colors';
 import { PulsingDot } from '../src/components/PulsingDot';
 import { useWalletStore } from '../src/store/walletStore';
+import { startManualPairing, stopPairingMode } from '../src/ble/PairingService';
 
 const PLACEHOLDER_ADDRESS = '0x0000000000000000000000000000000000000000';
 
 export default function ReceiveScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const [bumpActive, setBumpActive] = useState(true);
+  const [bumpActive, setBumpActive] = useState(false);
+  const [peerFound, setPeerFound] = useState<string | null>(null);
   const { address } = useWalletStore();
   const walletAddress = address ?? PLACEHOLDER_ADDRESS;
+  const activeRef = useRef(false);
+
+  useEffect(() => {
+    if (!bumpActive) {
+      stopPairingMode();
+      activeRef.current = false;
+      setPeerFound(null);
+      return;
+    }
+    activeRef.current = true;
+    console.log('[ReceiveScreen] BUMP RECEIVE enabled — starting BLE scan');
+    startManualPairing((deviceId, peerName) => {
+      if (!activeRef.current) return;
+      console.log('[ReceiveScreen] Sender found via BLE:', deviceId, peerName);
+      setPeerFound(deviceId);
+    }).catch((err) => {
+      console.warn('[ReceiveScreen] startManualPairing error:', err?.message ?? err);
+    });
+  }, [bumpActive]);
+
+  // Clean up on unmount
+  useEffect(() => {
+    return () => {
+      activeRef.current = false;
+      stopPairingMode();
+    };
+  }, []);
 
   const handleShare = async () => {
     try {
@@ -94,10 +123,12 @@ export default function ReceiveScreen() {
           {bumpActive && (
             <View style={styles.listeningBanner}>
               <View style={styles.listeningLeft}>
-                <PulsingDot color={Colors.secondary} size={10} />
-                <Text style={styles.listeningText}>LISTENING FOR BUMP</Text>
+                <PulsingDot color={peerFound ? Colors.primary : Colors.secondary} size={10} />
+                <Text style={[styles.listeningText, peerFound ? { color: Colors.primary } : {}]}>
+                  {peerFound ? `SENDER FOUND: ${peerFound.slice(0, 8)}…` : 'SCANNING FOR SENDER'}
+                </Text>
               </View>
-              <MaterialCommunityIcons name="access-point" size={16} color={Colors.secondary} />
+              <MaterialCommunityIcons name="access-point" size={16} color={peerFound ? Colors.primary : Colors.secondary} />
             </View>
           )}
         </View>

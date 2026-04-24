@@ -4,7 +4,7 @@ import { SEPOLIA_CHAIN, ETHERSCAN_SEPOLIA } from '../constants/config';
 // Singleton provider — reads from public Sepolia RPC (no wallet needed for reads)
 let _provider: ethers.JsonRpcProvider | null = null;
 function rpc(): ethers.JsonRpcProvider {
-  if (!_provider) _provider = new ethers.JsonRpcProvider(SEPOLIA_CHAIN.rpcUrl);
+  if (!_provider) _provider = new ethers.JsonRpcProvider(SEPOLIA_CHAIN.rpcUrl, SEPOLIA_CHAIN.chainId, { staticNetwork: true });
   return _provider;
 }
 
