@@ -1,5 +1,5 @@
 import { LinearGradient } from 'expo-linear-gradient';
-import { useRouter, useLocalSearchParams } from 'expo-router';
+import { useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import {
   Animated,
@@ -27,8 +27,6 @@ const ETH_ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
 export default function SendAmountScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { mode } = useLocalSearchParams<{ mode?: string }>();
-  const isBump = mode === 'bump';
   const [amount, setAmount] = useState('0');
   const [sendMode, setSendMode] = useState<'manual' | 'qr' | 'ble'>('manual');
   const [toAddress, setToAddress] = useState('');
@@ -101,50 +99,47 @@ export default function SendAmountScreen() {
       {/* Protocol label */}
       <View style={styles.labelBlock}>
         <Text style={styles.protocolLabel}>TRANSACTION PROTOCOL</Text>
-        <Text style={styles.screenTitle}>{isBump ? 'BUMP PAYMENT' : 'SEND PAYMENT'}</Text>
+        <Text style={styles.screenTitle}>SEND PAYMENT</Text>
       </View>
 
-      {/* Send mode toggle — hidden in bump mode */}
-      {!isBump && (
-        <View style={styles.modeToggle}>
-          <TouchableOpacity
-            onPress={() => setSendMode('manual')}
-            style={[styles.modeTab, sendMode === 'manual' && styles.modeTabActive]}
-          >
-            <Ionicons
-              name="pencil"
-              size={13}
-              color={sendMode === 'manual' ? Colors.onPrimary : Colors.onSurfaceVariant}
-              style={{ marginRight: 5 }}
-            />
-            <Text style={[styles.modeTabText, sendMode === 'manual' && styles.modeTabTextActive]}>MANUAL</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            onPress={() => setSendMode('qr')}
-            style={[styles.modeTab, sendMode === 'qr' && styles.modeTabActive]}
-          >
-            <Ionicons
-              name="qr-code-outline"
-              size={14}
-              color={sendMode === 'qr' ? Colors.onPrimary : Colors.onSurfaceVariant}
-              style={{ marginRight: 5 }}
-            />
-            <Text style={[styles.modeTabText, sendMode === 'qr' && styles.modeTabTextActive]}>QR SCAN</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            onPress={() => setSendMode('ble')}
-            style={[styles.modeTab, sendMode === 'ble' && styles.modeTabActive]}
-          >
-            <MaterialCommunityIcons
-              name="bluetooth"
-              size={14}
-              color={sendMode === 'ble' ? Colors.onPrimary : Colors.onSurfaceVariant}
-              style={{ marginRight: 5 }}
-            />
-            <Text style={[styles.modeTabText, sendMode === 'ble' && styles.modeTabTextActive]}>BLE</Text>
-          </TouchableOpacity>
-        </View>
-      )}
+      <View style={styles.modeToggle}>
+        <TouchableOpacity
+          onPress={() => setSendMode('manual')}
+          style={[styles.modeTab, sendMode === 'manual' && styles.modeTabActive]}
+        >
+          <Ionicons
+            name="pencil"
+            size={13}
+            color={sendMode === 'manual' ? Colors.onPrimary : Colors.onSurfaceVariant}
+            style={{ marginRight: 5 }}
+          />
+          <Text style={[styles.modeTabText, sendMode === 'manual' && styles.modeTabTextActive]}>MANUAL</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          onPress={() => setSendMode('qr')}
+          style={[styles.modeTab, sendMode === 'qr' && styles.modeTabActive]}
+        >
+          <Ionicons
+            name="qr-code-outline"
+            size={14}
+            color={sendMode === 'qr' ? Colors.onPrimary : Colors.onSurfaceVariant}
+            style={{ marginRight: 5 }}
+          />
+          <Text style={[styles.modeTabText, sendMode === 'qr' && styles.modeTabTextActive]}>QR SCAN</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          onPress={() => setSendMode('ble')}
+          style={[styles.modeTab, sendMode === 'ble' && styles.modeTabActive]}
+        >
+          <MaterialCommunityIcons
+            name="bluetooth"
+            size={14}
+            color={sendMode === 'ble' ? Colors.onPrimary : Colors.onSurfaceVariant}
+            style={{ marginRight: 5 }}
+          />
+          <Text style={[styles.modeTabText, sendMode === 'ble' && styles.modeTabTextActive]}>BLE</Text>
+        </TouchableOpacity>
+      </View>
 
       {/* Amount display */}
       <View style={styles.amountBlock}>
@@ -163,7 +158,7 @@ export default function SendAmountScreen() {
       </View>
 
       {/* Manual address input */}
-      {sendMode === 'manual' && !isBump && (
+      {sendMode === 'manual' && (
         <View style={styles.addressBlock}>
           <View style={styles.addressInputRow}>
             <TextInput
@@ -193,7 +188,7 @@ export default function SendAmountScreen() {
       )}
 
       {/* QR scan hint */}
-      {sendMode === 'qr' && !isBump && (
+      {sendMode === 'qr' && (
         <View style={styles.modeHintBlock}>
           <Ionicons name="qr-code-outline" size={32} color={Colors.primary} style={{ marginBottom: 8 }} />
           <Text style={styles.modeHintText}>Ask the receiver to open their</Text>
@@ -203,7 +198,7 @@ export default function SendAmountScreen() {
       )}
 
       {/* BLE discovery hint */}
-      {sendMode === 'ble' && !isBump && (
+      {sendMode === 'ble' && (
         <View style={styles.modeHintBlock}>
           <MaterialCommunityIcons name="bluetooth-transfer" size={32} color={Colors.primary} style={{ marginBottom: 8 }} />
           <Text style={styles.modeHintText}>Both devices must be nearby</Text>
@@ -259,9 +254,7 @@ export default function SendAmountScreen() {
           activeOpacity={ctaDisabled ? 1 : 0.85}
           disabled={ctaDisabled}
           onPress={() => {
-            if (isBump) {
-              router.push({ pathname: '/bump', params: { amount } });
-            } else if (sendMode === 'manual') {
+            if (sendMode === 'manual') {
               router.push({ pathname: '/send/confirm', params: { amount, recipient: toAddress.trim() } });
             } else if (sendMode === 'qr') {
               router.push({ pathname: '/send/scan', params: { amount } });
@@ -278,9 +271,7 @@ export default function SendAmountScreen() {
             style={styles.ctaGradient}
           >
             <Text style={styles.ctaText}>
-              {isBump
-                ? 'BUMP TO PAIR'
-                : sendMode === 'manual'
+              {sendMode === 'manual'
                 ? 'REVIEW TRANSFER'
                 : sendMode === 'qr'
                 ? 'SCAN QR CODE'

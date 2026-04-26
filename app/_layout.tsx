@@ -101,7 +101,6 @@ export default function RootLayout() {
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="send" />
         <Stack.Screen name="receive" options={{ presentation: 'modal' }} />
-        <Stack.Screen name="bump" options={{ presentation: 'fullScreenModal' }} />
         <Stack.Screen name="transaction/[id]" />
         <Stack.Screen name="ledger" options={{ presentation: 'card' }} />
       </Stack>

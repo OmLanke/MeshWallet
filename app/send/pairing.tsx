@@ -6,7 +6,7 @@ import { Svg, Circle } from 'react-native-svg';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors } from '../../src/constants/colors';
 import { AmbienceLayer } from '../../src/components/AmbienceLayer';
-import { startPairingMode, stopPairingMode, startManualPairing } from '../../src/ble/PairingService';
+import { stopPairingMode, startManualPairing } from '../../src/ble/PairingService';
 
 const RADIUS = 90;
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
@@ -17,7 +17,6 @@ export default function PairingScreen() {
   const { amount } = useLocalSearchParams<{ amount: string }>();
   const [progress, setProgress] = useState(0);
   const [pairingStatus, setPairingStatus] = useState<'scanning' | 'found' | 'timeout'>('scanning');
-  const [isManual, setIsManual] = useState(false);
   const cancelledRef = useRef(false);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -41,7 +40,9 @@ export default function PairingScreen() {
       if (!cancelledRef.current) setProgress(Math.round(val));
     }, 80);
 
-    startPairingMode(handlePeerFound);
+    startManualPairing(handlePeerFound).catch((err) => {
+      console.warn('[PairingScreen] startManualPairing failed:', err?.message ?? err);
+    });
 
     const timeout = setTimeout(() => {
       if (cancelledRef.current) return;
@@ -59,11 +60,10 @@ export default function PairingScreen() {
   }, []);
 
   function handleManualScan() {
-    if (isManual) return;
-    setIsManual(true);
     setPairingStatus('scanning');
     if (intervalRef.current) clearInterval(intervalRef.current);
-    let val = progress;
+    let val = 0;
+    setProgress(0);
     intervalRef.current = setInterval(() => {
       val = Math.min(val + 0.3, 95);
       if (!cancelledRef.current) setProgress(Math.round(val));
@@ -126,7 +126,7 @@ export default function PairingScreen() {
           <View style={styles.arcCenter}>
             <Text style={styles.progressPct}>{progress}%</Text>
             <Text style={styles.syncLabel}>
-              {pairingStatus === 'found' ? 'PEER FOUND!' : pairingStatus === 'timeout' ? 'TIMED OUT' : isManual ? 'BLE SCAN...' : 'SCANNING...'}
+              {pairingStatus === 'found' ? 'PEER FOUND!' : pairingStatus === 'timeout' ? 'TIMED OUT' : 'BLE SCAN...'}
             </Text>
           </View>
         </View>
@@ -161,7 +161,7 @@ export default function PairingScreen() {
         </View>
 
         <Text style={styles.scanningText}>
-          {isManual ? 'BLE scan active — open this screen on the other device' : 'Bump phones together, or tap below to scan manually'}
+          BLE scan active — open this screen on the other device
         </Text>
 
         {/* Address pill */}
@@ -188,12 +188,10 @@ export default function PairingScreen() {
           </View>
         ) : (
           <View style={{ gap: 12 }}>
-            {!isManual && (
-              <TouchableOpacity onPress={handleManualScan} style={styles.manualBtn}>
-                <Ionicons name="bluetooth" size={16} color={Colors.primary} />
-                <Text style={styles.manualText}>SCAN MANUALLY (NO BUMP)</Text>
-              </TouchableOpacity>
-            )}
+            <TouchableOpacity onPress={handleManualScan} style={styles.manualBtn}>
+              <Ionicons name="refresh" size={16} color={Colors.primary} />
+              <Text style={styles.manualText}>RETRY BLE SCAN</Text>
+            </TouchableOpacity>
             <TouchableOpacity onPress={() => router.replace('/(tabs)/wallet')} style={styles.abortBtn}>
               <Text style={styles.abortText}>ABORT TRANSACTION</Text>
             </TouchableOpacity>

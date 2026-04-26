@@ -20,12 +20,6 @@
         {
           "cameraPermission": "Allow MeinKampf to access the camera to scan QR codes for wallet addresses."
         }
-      ],
-      [
-        "expo-sensors",
-        {
-          "motionPermission": "Allow MeinKampf to detect bumps to initiate payments."
-        }
       ]
     ],
     "orientation": "portrait",
@@ -44,6 +38,7 @@
       "bundleIdentifier": "com.omlanke.mkwallet",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
+        "NSCameraUsageDescription": "Allow MeinKampf to access the camera to scan QR wallet addresses.",
         "NSBluetoothAlwaysUsageDescription": "Allow MeinKampf to use Bluetooth to communicate with nearby wallets.",
         "NSBluetoothPeripheralUsageDescription": "Allow MeinKampf to use Bluetooth for mesh networking.",
         "UIBackgroundModes": ["bluetooth-central", "bluetooth-peripheral"]
@@ -63,7 +58,8 @@
         "android.permission.BLUETOOTH_CONNECT",
         "android.permission.BLUETOOTH_SCAN",
         "android.permission.BLUETOOTH_ADVERTISE",
-        "android.permission.ACCESS_FINE_LOCATION"
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.CAMERA"
       ]
     },
     "extra": {

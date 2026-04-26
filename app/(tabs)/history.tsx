@@ -161,7 +161,7 @@ export default function HistoryScreen() {
         {transactions.length === 0 ? (
           <View style={styles.emptyCard}>
             <Text style={styles.emptyTitle}>No Transactions Yet</Text>
-            <Text style={styles.emptySub}>Your transaction history will appear here after your first bump or send.</Text>
+            <Text style={styles.emptySub}>Your transaction history will appear here after your first transfer.</Text>
           </View>
         ) : (
           <View style={styles.section}>

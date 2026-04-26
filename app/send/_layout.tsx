@@ -4,6 +4,7 @@ export default function SendLayout() {
   return (
     <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#0A0A0F' } }}>
       <Stack.Screen name="index" />
+      <Stack.Screen name="scan" />
       <Stack.Screen name="pairing" />
       <Stack.Screen name="confirm" />
       <Stack.Screen name="success" />

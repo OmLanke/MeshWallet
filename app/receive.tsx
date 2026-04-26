@@ -15,21 +15,21 @@ const PLACEHOLDER_ADDRESS = '0x0000000000000000000000000000000000000000';
 export default function ReceiveScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const [bumpActive, setBumpActive] = useState(false);
+  const [bleActive, setBleActive] = useState(false);
   const [peerFound, setPeerFound] = useState<string | null>(null);
   const { address } = useWalletStore();
   const walletAddress = address ?? PLACEHOLDER_ADDRESS;
   const activeRef = useRef(false);
 
   useEffect(() => {
-    if (!bumpActive) {
+    if (!bleActive) {
       stopPairingMode();
       activeRef.current = false;
       setPeerFound(null);
       return;
     }
     activeRef.current = true;
-    console.log('[ReceiveScreen] BUMP RECEIVE enabled — starting BLE scan');
+    console.log('[ReceiveScreen] BLE RECEIVE enabled — starting BLE scan');
     startManualPairing((deviceId, walletAddress) => {
       if (!activeRef.current) return;
       const display = walletAddress ?? deviceId;
@@ -38,7 +38,7 @@ export default function ReceiveScreen() {
     }).catch((err) => {
       console.warn('[ReceiveScreen] startManualPairing error:', err?.message ?? err);
     });
-  }, [bumpActive]);
+  }, [bleActive]);
 
   // Clean up on unmount
   useEffect(() => {
@@ -104,29 +104,29 @@ export default function ReceiveScreen() {
           </TouchableOpacity>
         </View>
 
-        {/* Bump Receive Card */}
+        {/* BLE Receive Card */}
         <View style={styles.bumpCard}>
           <View style={styles.bumpTop}>
             <View style={styles.bumpInfo}>
-              <Text style={styles.bumpTitle}>BUMP RECEIVE</Text>
+              <Text style={styles.bumpTitle}>BLE RECEIVE</Text>
               <Text style={styles.bumpDesc}>
-                Activates BLE listener and bump detection for incoming transfers
+                Activates BLE listener to discover nearby senders
               </Text>
             </View>
             <Switch
-              value={bumpActive}
-              onValueChange={setBumpActive}
+              value={bleActive}
+              onValueChange={setBleActive}
               trackColor={{ false: Colors.surfaceContainerHighest, true: Colors.primaryContainer }}
-              thumbColor={bumpActive ? Colors.onPrimary : Colors.onSurfaceVariant}
+              thumbColor={bleActive ? Colors.onPrimary : Colors.onSurfaceVariant}
             />
           </View>
 
-          {bumpActive && (
+          {bleActive && (
             <View style={styles.listeningBanner}>
               <View style={styles.listeningLeft}>
                 <PulsingDot color={peerFound ? Colors.primary : Colors.secondary} size={10} />
                 <Text style={[styles.listeningText, peerFound ? { color: Colors.primary } : {}]}>
-                  {peerFound ? `SENDER FOUND: ${peerFound.slice(0, 8)}…` : 'SCANNING FOR SENDER'}
+                  {peerFound ? `SENDER FOUND: ${peerFound.slice(0, 8)}…` : 'SCANNING FOR BLE SENDER'}
                 </Text>
               </View>
               <MaterialCommunityIcons name="access-point" size={16} color={peerFound ? Colors.primary : Colors.secondary} />
