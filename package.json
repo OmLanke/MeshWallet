@@ -6,6 +6,7 @@
     "ios": "expo run:ios",
     "start": "EXPO_NO_WATCHMAN=1 expo start",
     "prebuild": "expo prebuild",
+    "devbuild:android": "eas build --platform android --profile development",
     "lint": "eslint \"**/*.{js,jsx,ts,tsx}\" && prettier -c \"**/*.{js,jsx,ts,tsx,json}\"",
     "format": "eslint \"**/*.{js,jsx,ts,tsx}\" --fix && prettier \"**/*.{js,jsx,ts,tsx,json}\" --write",
     "web": "EXPO_NO_WATCHMAN=1 expo start --web"
