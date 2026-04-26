@@ -12,6 +12,7 @@
       "typedRoutes": true
     },
     "plugins": [
+      "./plugins/withBLEAdvertiserCompat",
       "expo-router",
       "expo-font",
       [
@@ -42,7 +43,10 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.omlanke.mkwallet",
       "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSBluetoothAlwaysUsageDescription": "Allow MeinKampf to use Bluetooth to communicate with nearby wallets.",
+        "NSBluetoothPeripheralUsageDescription": "Allow MeinKampf to use Bluetooth for mesh networking.",
+        "UIBackgroundModes": ["bluetooth-central", "bluetooth-peripheral"]
       }
     },
     "android": {

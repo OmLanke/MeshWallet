@@ -21,6 +21,7 @@ const TAG = '[BLEManager]';
 let _myUserId = 'mkwallet-anon';
 let _protocol: OfflineProtocol | null = null;
 let _started = false;
+let _startPromise: Promise<void> | null = null;
 
 /**
  * Set the wallet identity (full pubKeyHex) that the SDK advertises as this
@@ -28,8 +29,10 @@ let _started = false;
  * If the protocol is already running it is stopped and recreated on next use.
  */
 export function initMeshIdentity(userId: string): void {
-  if (_started) {
+  if (_myUserId === userId) return; // no change — don't restart
+  if (_started || _startPromise) {
     console.log(TAG, 'initMeshIdentity — stopping existing protocol before identity change');
+    _startPromise = null;
     _protocol?.stop().catch(() => {});
     _protocol = null;
     _started = false;
@@ -50,9 +53,23 @@ function getProtocol(): OfflineProtocol {
 
 async function ensureStarted(): Promise<void> {
   if (_started) return;
-  await getProtocol().start();
-  _started = true;
-  console.log(TAG, 'ensureStarted — protocol started, userId:', _myUserId.slice(0, 16) + '…');
+  // Concurrent-call guard: if a start() is already in flight, wait for it.
+  if (_startPromise) {
+    await _startPromise;
+    return;
+  }
+  _startPromise = getProtocol()
+    .start()
+    .then(() => {
+      _started = true;
+      _startPromise = null;
+      console.log(TAG, 'ensureStarted — protocol started, userId:', _myUserId.slice(0, 16) + '…');
+    })
+    .catch((err: unknown) => {
+      _startPromise = null;
+      throw err;
+    });
+  await _startPromise;
 }
 
 // ── Permissions ───────────────────────────────────────────────────────────────

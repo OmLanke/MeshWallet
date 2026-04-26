@@ -2,6 +2,7 @@ import { Platform } from 'react-native';
 import { BUMP_PAIRING_WINDOW_MS } from '../../constants/ble';
 import { startBumpDetection, stopBumpDetection } from '../sensors/BumpDetector';
 import {
+  initMeshIdentity,
   startAdvertising,
   stopAdvertising,
   updateAdvertisedPacket,
@@ -25,6 +26,7 @@ export async function startPairingMode(onPeerFound: PeerFoundCallback): Promise<
 
   const pubKeyHex = bytesToHex(pubKey);
 
+  initMeshIdentity(pubKeyHex);
   console.log(TAG, 'startPairingMode — waiting for bump (pubKey prefix:', pubKeyHex.slice(0, 8), ')');
 
   startBumpDetection(() => {
@@ -82,6 +84,7 @@ export async function startManualPairing(onPeerFound: PeerFoundCallback): Promis
 
   const pubKeyHex = bytesToHex(pubKey);
 
+  initMeshIdentity(pubKeyHex);
   console.log(TAG, 'startManualPairing — advertising + scanning immediately');
   console.log(TAG, 'startManualPairing — pubKey prefix:', pubKeyHex.slice(0, 12));
 
