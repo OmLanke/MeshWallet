@@ -49,11 +49,13 @@ export default function BumpScreen() {
   // Start bump detection + BLE pairing on mount
   useEffect(() => {
     startListening();
-    startPairingMode((deviceId, _peerName) => {
+    startPairingMode((deviceId, walletAddress) => {
       stopListening();
       stopPairingMode();
+      // Use wallet address from BLE manufacturer data; fall back to device UUID if unavailable
+      const recipient = walletAddress ?? deviceId;
       if (amount && parseFloat(amount) > 0) {
-        router.replace({ pathname: '/send/confirm', params: { amount, recipient: deviceId } });
+        router.replace({ pathname: '/send/confirm', params: { amount, recipient } });
       } else {
         router.replace({ pathname: '/send', params: { mode: 'bump' } });
       }

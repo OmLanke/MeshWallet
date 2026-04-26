@@ -32,6 +32,8 @@
 
 import { BleManager, Device, BleError, State } from 'react-native-ble-plx';
 import { Platform, PermissionsAndroid } from 'react-native';
+import { hexToBytes } from '@noble/hashes/utils';
+import { deriveAddress } from '../crypto/KeyManager';
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const BLEAdvertiser = require('react-native-ble-advertiser') as {
   setCompanyId: (id: number) => void;
@@ -55,7 +57,6 @@ const MK_COMPANY_ID = 0x4d4b; // ASCII 'MK'
 const SCAN_RESTART_DELAY_MS = 3_000;
 const ADV_RETRY_DELAY_MS = 2_000;
 const ADV_MAX_RETRIES = 4;
-const IOS_ADV_VERIFY_DELAY_MS = 1_500;
 
 let _bleManager: BleManager | null = null;
 function getBleManager(): BleManager {
@@ -248,7 +249,7 @@ export function stopScanning(): void {
 }
 
 export function scanForPeers(
-  onDeviceFound: (deviceId: string, deviceName: string | null) => void,
+  onDeviceFound: (deviceId: string, walletAddress: string | null) => void,
 ): void {
   const seenThisScan = new Set<string>();
   console.log(TAG, 'scanForPeers — waiting for PoweredOn...');
@@ -265,13 +266,30 @@ export function scanForPeers(
           }
           if (!device || seenThisScan.has(device.id)) return;
           seenThisScan.add(device.id);
+
+          // Extract wallet address from manufacturer data
+          // Payload format: [0x4d, 0x4b, addr0..addr19] (MK magic + 20-byte address)
+          let walletAddress: string | null = null;
+          if (device.manufacturerData) {
+            try {
+              const mfr = Buffer.from(device.manufacturerData, 'base64');
+              // Search for MK magic marker (0x4d, 0x4b) in the buffer
+              for (let i = 0; i <= mfr.length - 22; i++) {
+                if (mfr[i] === 0x4d && mfr[i + 1] === 0x4b) {
+                  walletAddress = '0x' + mfr.slice(i + 2, i + 22).toString('hex');
+                  break;
+                }
+              }
+            } catch { /* ignore parse errors */ }
+          }
+
           console.log(
             TAG,
             'scanForPeers — NEW peer:', device.id,
-            device.name ?? '(no name)',
+            'wallet:', walletAddress ?? '(unknown)',
             'rssi:', device.rssi,
           );
-          onDeviceFound(device.id, device.name ?? null);
+          onDeviceFound(device.id, walletAddress);
         },
       );
     })
@@ -306,14 +324,29 @@ export async function writePacketToDevice(
 let _isAdvertising = false;
 let _advRetryCount = 0;
 let _advRetryTimer: ReturnType<typeof setTimeout> | null = null;
+// 20-byte Ethereum address encoded in manufacturer payload so peers can read our wallet address
+let _advertisedAddressBytes: number[] = [];
 
 export async function startAdvertising(
-  _currentPacket: MeshPacket | null,
+  currentPacket: MeshPacket | null,
   _onPacketWritten: (packet: MeshPacket) => void,
 ): Promise<void> {
   if (_isAdvertising) {
     console.log(TAG, 'startAdvertising — already active');
     return;
+  }
+
+  // Encode our wallet address in the manufacturer payload so scanning peers can identify us
+  if (currentPacket?.senderPubKey) {
+    try {
+      const pubKeyBytes = hexToBytes(currentPacket.senderPubKey);
+      const addressHex = deriveAddress(pubKeyBytes);
+      _advertisedAddressBytes = Array.from(hexToBytes(addressHex.slice(2)));
+    } catch {
+      _advertisedAddressBytes = [];
+    }
+  } else {
+    _advertisedAddressBytes = [];
   }
 
   if (Platform.OS === 'android') {
@@ -325,7 +358,16 @@ export async function startAdvertising(
     BLEAdvertiser.setCompanyId(MK_COMPANY_ID);
     console.log(TAG, 'startAdvertising [Android] — setCompanyId done');
   } else {
-    console.log(TAG, 'startAdvertising [iOS] — using CBPeripheralManager from module init');
+    // iOS: wait for the BT radio to be fully PoweredOn before asking CBPeripheralManager to
+    // advertise — calling broadcast() before PoweredOn silently fails.
+    console.log(TAG, 'startAdvertising [iOS] — waiting for BLE PoweredOn...');
+    try {
+      await waitForPoweredOn(15_000);
+      console.log(TAG, 'startAdvertising [iOS] — BLE ready, initiating broadcast');
+    } catch (err: any) {
+      console.warn(TAG, 'startAdvertising [iOS] — BLE not ready:', err.message);
+      return;
+    }
   }
 
   await _doStartAdvertising();
@@ -334,7 +376,7 @@ export async function startAdvertising(
 async function _doStartAdvertising(): Promise<void> {
   try {
     console.log(TAG, '_doStartAdvertising — broadcasting UUID:', BLE_SERVICE_UUID);
-    await BLEAdvertiser.broadcast(BLE_SERVICE_UUID, [0x4d, 0x4b], {
+    await BLEAdvertiser.broadcast(BLE_SERVICE_UUID, [0x4d, 0x4b, ..._advertisedAddressBytes], {
       advertiseMode: 2,
       txPowerLevel: 3,
       connectable: false,
@@ -342,24 +384,9 @@ async function _doStartAdvertising(): Promise<void> {
       includeTxPowerLevel: false,
     });
 
-    if (Platform.OS === 'ios') {
-      await new Promise<void>((res) => setTimeout(res, IOS_ADV_VERIFY_DELAY_MS));
-      let active = false;
-      try {
-        active = await BLEAdvertiser.isActive();
-      } catch (_) {
-        active = false;
-      }
-      if (!active) {
-        console.warn(
-          TAG,
-          `[iOS] CBPeripheralManager not advertising after ${IOS_ADV_VERIFY_DELAY_MS}ms — will retry`,
-        );
-        await _retryAdvertising();
-        return;
-      }
-    }
-
+    // On iOS, CBPeripheralManager.startAdvertising() is fire-and-forget — isAdvertising only
+    // becomes true after peripheralManagerDidStartAdvertising:error: fires (can take >2s).
+    // If broadcast() didn't throw, the peripheral manager accepted the request. Trust it.
     _isAdvertising = true;
     _advRetryCount = 0;
     console.log(TAG, 'startAdvertising — ACTIVE for UUID:', BLE_SERVICE_UUID);

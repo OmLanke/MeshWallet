@@ -15,7 +15,7 @@ import { MeshPacket } from './PacketCodec';
 const PLATFORM = Platform.OS === 'ios' ? 'iOS' : 'Android';
 const TAG = `[PairingService/${PLATFORM}]`;
 
-type PeerFoundCallback = (deviceId: string, peerName: string) => void;
+type PeerFoundCallback = (deviceId: string, walletAddress: string | null) => void;
 
 let pairingScanTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -55,12 +55,12 @@ export async function startPairingMode(onPeerFound: PeerFoundCallback): Promise<
       stopAdvertising();
     }, windowMs);
 
-    scanForPeers((deviceId, deviceName) => {
-      console.log(TAG, 'PEER FOUND via scanForPeers — id:', deviceId, 'name:', deviceName);
+    scanForPeers((deviceId, walletAddress) => {
+      console.log(TAG, 'PEER FOUND via scanForPeers — id:', deviceId, 'wallet:', walletAddress);
       if (pairingScanTimer) clearTimeout(pairingScanTimer);
       stopScanning();
       stopAdvertising();
-      onPeerFound(deviceId, deviceName ?? 'Unknown Device');
+      onPeerFound(deviceId, walletAddress);
     });
   });
 }
@@ -98,8 +98,12 @@ export async function startManualPairing(onPeerFound: PeerFoundCallback): Promis
   };
   console.log(TAG, 'Manual pairing packet id:', pairingPacket.packetId);
 
-  await startAdvertising(pairingPacket, () => {});
-  await updateAdvertisedPacket(pairingPacket);
+  // Fire advertising in the background — do NOT await it so scanning starts immediately.
+  // On iOS, startAdvertising awaits waitForPoweredOn() internally which can take several
+  // seconds; blocking here would prevent scanForPeers from running at all.
+  startAdvertising(pairingPacket, () => {}).catch((err: any) => {
+    console.warn(TAG, 'startManualPairing — advertising error (non-fatal):', err?.message ?? err);
+  });
 
   const windowMs = 60_000; // 60 s window for manual mode
   console.log(TAG, 'startManualPairing — scan window', windowMs, 'ms, scanning for UUID...');
@@ -109,11 +113,11 @@ export async function startManualPairing(onPeerFound: PeerFoundCallback): Promis
     stopAdvertising();
   }, windowMs);
 
-  scanForPeers((deviceId, deviceName) => {
-    console.log(TAG, 'PEER FOUND (manual) — id:', deviceId, 'name:', deviceName);
+  scanForPeers((deviceId, walletAddress) => {
+    console.log(TAG, 'PEER FOUND (manual) — id:', deviceId, 'wallet:', walletAddress);
     if (pairingScanTimer) clearTimeout(pairingScanTimer);
     stopScanning();
     stopAdvertising();
-    onPeerFound(deviceId, deviceName ?? 'Unknown Device');
+    onPeerFound(deviceId, walletAddress);
   });
 }

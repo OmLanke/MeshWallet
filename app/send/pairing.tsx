@@ -21,13 +21,15 @@ export default function PairingScreen() {
   const cancelledRef = useRef(false);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  function handlePeerFound(deviceId: string, _peerName: string) {
+  function handlePeerFound(deviceId: string, walletAddress: string | null) {
     if (cancelledRef.current) return;
     if (intervalRef.current) clearInterval(intervalRef.current);
     setProgress(100);
     setPairingStatus('found');
+    // Use wallet address from BLE manufacturer data; fall back to device UUID if unavailable
+    const recipient = walletAddress ?? deviceId;
     setTimeout(() => {
-      router.push({ pathname: '/send/confirm', params: { amount, recipient: deviceId } });
+      router.push({ pathname: '/send/confirm', params: { amount, recipient } });
     }, 400);
   }
 

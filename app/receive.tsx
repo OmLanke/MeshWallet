@@ -30,10 +30,11 @@ export default function ReceiveScreen() {
     }
     activeRef.current = true;
     console.log('[ReceiveScreen] BUMP RECEIVE enabled — starting BLE scan');
-    startManualPairing((deviceId, peerName) => {
+    startManualPairing((deviceId, walletAddress) => {
       if (!activeRef.current) return;
-      console.log('[ReceiveScreen] Sender found via BLE:', deviceId, peerName);
-      setPeerFound(deviceId);
+      const display = walletAddress ?? deviceId;
+      console.log('[ReceiveScreen] Sender found via BLE:', deviceId, 'wallet:', walletAddress);
+      setPeerFound(display);
     }).catch((err) => {
       console.warn('[ReceiveScreen] startManualPairing error:', err?.message ?? err);
     });
