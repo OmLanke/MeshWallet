@@ -18,7 +18,7 @@ import { loadPrivateKey } from '../../src/crypto/KeyManager';
 import { MeshPacket } from '../../src/ble/PacketCodec';
 import { useMeshStore } from '../../src/store/meshStore';
 import { bytesToHex } from '@noble/hashes/utils';
-import { broadcastTransactionDirect } from '../../src/gateway/GatewaySync';
+import { broadcastTransactionDirect, waitForConfirmation } from '../../src/gateway/GatewaySync';
 
 export default function ConfirmScreen() {
   const router = useRouter();
@@ -52,6 +52,7 @@ export default function ConfirmScreen() {
     try {
       const amountWei = ethers.parseEther(amount).toString();
       const nonce = getNextNonce(address);
+      console.log('[Confirm] signing tx — from:', address.slice(0, 8), 'to:', recipientAddr.slice(0, 8), 'amount:', amountWei, 'nonce:', nonce);
 
       const privKey = await loadPrivateKey();
       if (!privKey) throw new Error('Private key not found');
@@ -67,6 +68,7 @@ export default function ConfirmScreen() {
       });
 
       const txId = signed.txId.slice(0, 32);
+      console.log('[Confirm] tx signed — txId:', txId, 'sig:', signed.signature.slice(0, 12) + '…');
 
       insertTransaction({
         id: txId,
@@ -80,20 +82,25 @@ export default function ConfirmScreen() {
         status: 'QUEUED_LOCAL',
         tx_hash: null,
       });
+      console.log('[Confirm] status → QUEUED_LOCAL — txId:', txId);
 
       incrementNonce(address);
 
       // Check connectivity and choose the routing path
       const netState = await NetInfo.fetch();
       const hasInternet = netState.isConnected === true && netState.isInternetReachable !== false;
+      console.log('[Confirm] network check — isConnected:', netState.isConnected, 'isInternetReachable:', netState.isInternetReachable, '→ path:', hasInternet ? 'Direct RPC' : 'BLE Mesh');
 
       if (hasInternet) {
         // ── Direct path: broadcast straight to RPC, skip the mesh ──────────
+        console.log('[Confirm] broadcasting directly via RPC — txId:', txId);
         const txHash = await broadcastTransactionDirect(
           { to: recipientAddr, amount: amountWei, nonce },
           privKeyHex,
         );
         updateTransactionStatus(txId, 'BROADCAST', txHash);
+        console.log('[Confirm] status → BROADCAST — txId:', txId, 'txHash:', txHash);
+        waitForConfirmation(txId, txHash);
       } else {
         // ── Offline path: push into BLE mesh ────────────────────────────────
         const payload = JSON.stringify(signed);
@@ -109,15 +116,15 @@ export default function ConfirmScreen() {
           createdAt: Date.now(),
         };
 
-        // Persist to relay_buffer DB so GatewaySync can pick it up when
-        // internet eventually becomes available on this device
         insertRelayPacket(packet.packetId, JSON.stringify(packet), packet.ttl);
         addToRelayBuffer(packet);
         updateTransactionStatus(txId, 'IN_MESH');
+        console.log('[Confirm] status → IN_MESH — txId:', txId, 'packetId:', packet.packetId);
       }
 
       router.push({ pathname: '/send/success', params: { amount, recipient: recipientAddr } });
     } catch (e: any) {
+      console.error('[Confirm] transaction failed:', e?.message ?? e);
       const raw: string = e?.message ?? 'Something went wrong.';
       // Ethers errors can embed full HTML response bodies — show a clean message instead.
       const msg = raw.includes('<!DOCTYPE') || raw.includes('<html') || raw.length > 200

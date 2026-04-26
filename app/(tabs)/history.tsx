@@ -1,6 +1,6 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
-import { RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useState } from 'react';
 import { ethers } from 'ethers';
@@ -11,6 +11,7 @@ import { Header } from '../../src/components/Header';
 import { useTransactionQueue } from '../../src/hooks/useTransactionQueue';
 import { useWalletStore } from '../../src/store/walletStore';
 import type { Transaction } from '../../src/db/TransactionRepo';
+import { reconcileBroadcastTransactions } from '../../src/gateway/GatewaySync';
 
 function TxCard({ tx }: { tx: Transaction }) {
   const router = useRouter();
@@ -69,11 +70,30 @@ export default function HistoryScreen() {
   const router = useRouter();
   const { transactions, refresh } = useTransactionQueue();
   const [refreshing, setRefreshing] = useState(false);
+  const [rechecking, setRechecking] = useState(false);
 
   const onRefresh = async () => {
     setRefreshing(true);
     refresh();
     setRefreshing(false);
+  };
+
+  const stuckBroadcastCount = transactions.filter((tx) => tx.status === 'BROADCAST').length;
+
+  const onRecheckBroadcasts = async () => {
+    setRechecking(true);
+    try {
+      const result = await reconcileBroadcastTransactions();
+      refresh();
+      Alert.alert(
+        'Broadcast Recheck Complete',
+        `Checked ${result.checked}\nConfirmed ${result.confirmed}\nFailed ${result.failed}\nStill pending ${result.pending}`,
+      );
+    } catch (err: any) {
+      Alert.alert('Recheck Failed', err?.message ?? 'Could not recheck broadcast transactions.');
+    } finally {
+      setRechecking(false);
+    }
   };
 
   const groups: Record<string, Transaction[]> = {};
@@ -120,6 +140,21 @@ export default function HistoryScreen() {
                 <Text style={styles.newTransferText}>New Transfer</Text>
               </LinearGradient>
             </TouchableOpacity>
+            {stuckBroadcastCount > 0 ? (
+              <TouchableOpacity
+                style={[styles.recheckBtn, rechecking && { opacity: 0.6 }]}
+                onPress={onRecheckBroadcasts}
+                disabled={rechecking}
+                activeOpacity={0.8}
+              >
+                {rechecking ? (
+                  <ActivityIndicator size="small" color={Colors.onPrimary} />
+                ) : null}
+                <Text style={styles.recheckText}>
+                  {rechecking ? 'Checking...' : `Recheck Broadcast (${stuckBroadcastCount})`}
+                </Text>
+              </TouchableOpacity>
+            ) : null}
           </View>
         </View>
 
@@ -155,6 +190,18 @@ const styles = StyleSheet.create({
   newTransferBtn: { borderRadius: 10, overflow: 'hidden' },
   newTransferGradient: { paddingHorizontal: 16, paddingVertical: 10 },
   newTransferText: { fontSize: 13, fontWeight: '700', color: Colors.onPrimary, fontFamily: 'SpaceGrotesk_700Bold' },
+  recheckBtn: {
+    borderRadius: 10,
+    backgroundColor: Colors.surfaceContainerHigh,
+    borderWidth: 1,
+    borderColor: Colors.white15,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  recheckText: { fontSize: 12, fontWeight: '700', color: Colors.onSurface, fontFamily: 'Inter_500Medium' },
   section: { gap: 10 },
   dateGroup: { fontSize: 9, fontWeight: '700', color: Colors.outline, letterSpacing: 2.5, textTransform: 'uppercase', fontFamily: 'Inter_500Medium', paddingHorizontal: 4 },
   txCard: { backgroundColor: '#141420', borderRadius: 12, borderWidth: 1, borderColor: Colors.white15, flexDirection: 'row', overflow: 'hidden' },

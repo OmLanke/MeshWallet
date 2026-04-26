@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Clipboard, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, Clipboard, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { ethers } from 'ethers';
@@ -8,6 +8,7 @@ import { Colors } from '../../src/constants/colors';
 import { StatusColors, StatusLabels } from '../../constants/design';
 import { PulsingDot } from '../../src/components/PulsingDot';
 import { getAllTransactions, type Transaction } from '../../src/db/TransactionRepo';
+import { retryTransactionById } from '../../src/gateway/GatewaySync';
 
 // Build journey steps based on status
 function buildJourney(status: string) {
@@ -55,17 +56,42 @@ function JourneyNode({ item, isLast }: { item: ReturnType<typeof buildJourney>[0
   );
 }
 
+const STUCK_STATUSES: string[] = ['QUEUED_LOCAL', 'IN_MESH', 'GATEWAY_RECEIVED'];
+
 export default function TransactionDetailScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams<{ id: string }>();
   const [tx, setTx] = useState<Transaction | null>(null);
+  const [retrying, setRetrying] = useState(false);
 
-  useEffect(() => {
+  function reload() {
     const all = getAllTransactions();
     const found = all.find((t) => String(t.id) === id);
     setTx(found ?? null);
+  }
+
+  useEffect(() => {
+    reload();
   }, [id]);
+
+  async function handleRetry() {
+    if (!tx) return;
+    setRetrying(true);
+    try {
+      const txHash = await retryTransactionById(tx.id);
+      Alert.alert('Broadcast Successful', `Transaction submitted.\nHash: ${txHash.slice(0, 14)}…`);
+      reload();
+    } catch (e: any) {
+      const raw: string = e?.message ?? 'Unknown error';
+      const msg = raw.includes('<!DOCTYPE') || raw.includes('<html') || raw.length > 200
+        ? 'All RPC endpoints unreachable. Check your connection and try again.'
+        : raw;
+      Alert.alert('Retry Failed', msg);
+    } finally {
+      setRetrying(false);
+    }
+  }
 
   const shortAddr = (addr: string) => addr ? `${addr.slice(0, 6)}···${addr.slice(-4)}` : '—';
 
@@ -199,6 +225,25 @@ export default function TransactionDetailScreen() {
             </View>
           </View>
         </View>
+
+        {/* Retry button for stuck transactions */}
+        {STUCK_STATUSES.includes(tx.status) && (
+          <TouchableOpacity
+            style={[styles.retryBtn, retrying && { opacity: 0.6 }]}
+            onPress={handleRetry}
+            disabled={retrying}
+            activeOpacity={0.8}
+          >
+            {retrying ? (
+              <ActivityIndicator size="small" color={Colors.onPrimary} />
+            ) : (
+              <Ionicons name="refresh" size={16} color={Colors.onPrimary} />
+            )}
+            <Text style={styles.retryBtnText}>
+              {retrying ? 'BROADCASTING…' : 'RETRY BROADCAST'}
+            </Text>
+          </TouchableOpacity>
+        )}
       </ScrollView>
     </View>
   );
@@ -242,4 +287,6 @@ const styles = StyleSheet.create({
   stealthText: { flex: 1, gap: 4 },
   stealthTitle: { fontSize: 13, fontWeight: '600', color: Colors.secondary, fontFamily: 'SpaceGrotesk_700Bold' },
   stealthDesc: { fontSize: 11, color: Colors.onSurfaceVariant, lineHeight: 17, fontFamily: 'Inter_400Regular' },
+  retryBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, backgroundColor: Colors.primary, borderRadius: 14, paddingVertical: 16 },
+  retryBtnText: { fontSize: 13, fontWeight: '700', color: Colors.onPrimary, letterSpacing: 1.5, fontFamily: 'SpaceGrotesk_700Bold' },
 });
