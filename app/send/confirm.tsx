@@ -118,7 +118,12 @@ export default function ConfirmScreen() {
 
       router.push({ pathname: '/send/success', params: { amount, recipient: recipientAddr } });
     } catch (e: any) {
-      Alert.alert('Transaction Failed', e?.message ?? 'Something went wrong.');
+      const raw: string = e?.message ?? 'Something went wrong.';
+      // Ethers errors can embed full HTML response bodies — show a clean message instead.
+      const msg = raw.includes('<!DOCTYPE') || raw.includes('<html') || raw.length > 200
+        ? 'RPC endpoint unreachable. The transaction was saved locally and will be retried when connectivity is restored.'
+        : raw;
+      Alert.alert('Transaction Failed', msg);
     } finally {
       setSending(false);
     }

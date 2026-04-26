@@ -12,6 +12,7 @@
 
 import { OfflineProtocol, MessageReceivedEvent, NeighborDiscoveredEvent } from '@offline-protocol/mesh-sdk';
 import { Platform, PermissionsAndroid } from 'react-native';
+import { computeAddress } from 'ethers';
 import { encodePacket, decodePacket, MeshPacket } from './PacketCodec';
 
 const TAG = '[BLEManager]';
@@ -227,7 +228,7 @@ export async function writePacketToDevice(
  * Starts the protocol if not already running.
  */
 export function scanForPeers(
-  onDeviceFound: (deviceId: string, deviceName: string | null) => void,
+  onDeviceFound: (deviceId: string, walletAddress: string | null) => void,
 ): void {
   (async () => {
     try {
@@ -235,7 +236,13 @@ export function scanForPeers(
       const protocol = getProtocol();
       protocol.on('neighbor_discovered', (event: NeighborDiscoveredEvent) => {
         console.log(TAG, 'scanForPeers — peer found:', event.peer_id.slice(0, 16) + '…');
-        onDeviceFound(event.peer_id, null);
+        let walletAddress: string | null = null;
+        try {
+          walletAddress = computeAddress('0x' + event.peer_id);
+        } catch {
+          // peer_id is not a valid public key (e.g. non-wallet peer); leave null
+        }
+        onDeviceFound(event.peer_id, walletAddress);
       });
       await ensureStarted();
     } catch (err: any) {

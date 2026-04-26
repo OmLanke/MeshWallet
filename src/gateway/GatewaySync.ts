@@ -28,38 +28,57 @@ async function processRelayBuffer(): Promise<number> {
   if (rows.length === 0) return 0;
 
   const privKeyHex = await getPrivKeyHex();
+  if (!privKeyHex) return 0;
+
   let processed = 0;
 
   for (const row of rows) {
     try {
       const packet = decodePacket(row.packet_bytes);
-      if (!packet) continue;
-
-      db.runSync(
-        `UPDATE relay_buffer SET forwarded = 1 WHERE packet_id = ?`,
-        row.packet_id,
-      );
-      updateTransactionStatus(packet.packetId, 'GATEWAY_RECEIVED');
-
-      if (privKeyHex && packet.encryptedPayload) {
-        const decrypted = decryptFromSender(packet.encryptedPayload, privKeyHex);
-        if (decrypted) {
-          try {
-            const signedTx = JSON.parse(decrypted);
-            if (signedTx?.signature) {
-              // TODO: encode proper EIP-1559 tx before broadcasting
-              updateTransactionStatus(packet.packetId, 'BROADCAST');
-              useMeshStore
-                .getState()
-                .addEvent({ type: 'gateway_sync', message: `Broadcast tx ${packet.packetId.slice(0, 8)}` });
-            }
-          } catch {
-            // Not a tx we can decode
-          }
-        }
+      if (!packet || !packet.encryptedPayload) {
+        db.runSync(`UPDATE relay_buffer SET forwarded = 1 WHERE packet_id = ?`, row.packet_id);
+        continue;
       }
 
-      processed++;
+      const decrypted = decryptFromSender(packet.encryptedPayload, privKeyHex);
+      if (!decrypted) {
+        db.runSync(`UPDATE relay_buffer SET forwarded = 1 WHERE packet_id = ?`, row.packet_id);
+        continue;
+      }
+
+      let signedTx: any;
+      try {
+        signedTx = JSON.parse(decrypted);
+      } catch {
+        db.runSync(`UPDATE relay_buffer SET forwarded = 1 WHERE packet_id = ?`, row.packet_id);
+        continue;
+      }
+
+      if (!signedTx?.signature || !signedTx?.txId || !signedTx?.to || !signedTx?.amount) {
+        db.runSync(`UPDATE relay_buffer SET forwarded = 1 WHERE packet_id = ?`, row.packet_id);
+        continue;
+      }
+
+      // txId in the DB was stored as signed.txId.slice(0, 32)
+      const txId = (signedTx.txId as string).slice(0, 32);
+      updateTransactionStatus(txId, 'GATEWAY_RECEIVED');
+
+      try {
+        const txHash = await broadcastTransactionDirect(
+          { to: signedTx.to, amount: signedTx.amount, nonce: signedTx.nonce },
+          privKeyHex,
+        );
+        updateTransactionStatus(txId, 'BROADCAST', txHash);
+        db.runSync(`UPDATE relay_buffer SET forwarded = 1 WHERE packet_id = ?`, row.packet_id);
+        useMeshStore.getState().addEvent({
+          type: 'gateway_sync',
+          message: `Broadcast tx ${txId.slice(0, 8)} → ${txHash.slice(0, 12)}`,
+        });
+        processed++;
+      } catch (broadcastErr: any) {
+        // Leave forwarded = 0 so the next flush retries it
+        console.warn('[GatewaySync] broadcast failed for', txId.slice(0, 8), ':', broadcastErr?.message ?? broadcastErr);
+      }
     } catch {
       // Continue on individual packet failure
     }
@@ -122,15 +141,22 @@ export async function broadcastTransactionDirect(
 
   for (const url of urls) {
     try {
-      const provider = new ethers.JsonRpcProvider(url);
-      const wallet = new ethers.Wallet('0x' + privKeyHex, provider);
-      const tx = await wallet.sendTransaction({
-        to: signedTx.to,
-        value: BigInt(signedTx.amount),
-        nonce: signedTx.nonce,
-        // EIP-1559 gas params auto-estimated by ethers
-      });
-      return tx.hash;
+      const result = await Promise.race([
+        (async () => {
+          const provider = new ethers.JsonRpcProvider(url);
+          const wallet = new ethers.Wallet('0x' + privKeyHex, provider);
+          const tx = await wallet.sendTransaction({
+            to: signedTx.to,
+            value: BigInt(signedTx.amount),
+            nonce: signedTx.nonce,
+          });
+          return tx.hash;
+        })(),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error(`RPC timeout: ${url}`)), 15_000),
+        ),
+      ]);
+      return result;
     } catch (err) {
       lastError = err;
     }
