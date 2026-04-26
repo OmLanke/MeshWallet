@@ -3,6 +3,8 @@ import { MeshPacket, decodePacket, decrementTTL, isPacketExpired } from './Packe
 import { startScanning, stopScanning, writePacketToDevice, startAdvertising } from './BLEManager';
 import { insertRelayPacket, updateTransactionStatus } from '../db/TransactionRepo';
 import { RELAY_BUFFER_MAX } from '../../constants/ble';
+import NetInfo from '@react-native-community/netinfo';
+import { flushPendingToGateway } from '../gateway/GatewaySync';
 
 let myPubKeyPrefix = '';
 const seenPeers = new Set<string>();
@@ -39,9 +41,24 @@ function handleIncomingPacket(packet: MeshPacket): void {
   insertRelayPacket(packet.packetId, JSON.stringify(packet), packet.ttl);
   updateTransactionStatus(packet.packetId, 'IN_MESH');
 
-  // Re-advertise with decremented TTL
-  const relayed = decrementTTL(packet, myPubKeyPrefix);
-  store.addToRelayBuffer(relayed);
+  // Check internet: if reachable, flush to gateway; otherwise re-advertise through mesh
+  ;(async () => {
+    try {
+      const net = await NetInfo.fetch();
+      if (net.isConnected === true && net.isInternetReachable !== false) {
+        // This relay node has internet — push straight to RPC
+        console.log('[MeshRouter] Online — flushing packet to gateway:', packet.packetId);
+        await flushPendingToGateway();
+      } else {
+        // Still offline — re-advertise with decremented TTL
+        const relayed = decrementTTL(packet, myPubKeyPrefix);
+        store.addToRelayBuffer(relayed);
+        console.log('[MeshRouter] Offline — re-advertising packet:', relayed.packetId, 'ttl:', relayed.ttl);
+      }
+    } catch (err) {
+      console.warn('[MeshRouter] Relay routing error:', err);
+    }
+  })();
 }
 
 export function startMeshRelay(onPacketForOurDevice?: (packet: MeshPacket) => void): void {

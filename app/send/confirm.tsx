@@ -3,13 +3,14 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { ethers } from 'ethers';
+import NetInfo from '@react-native-community/netinfo';
 import { Colors } from '../../src/constants/colors';
 import { PulsingDot } from '../../src/components/PulsingDot';
 import { useWalletStore } from '../../src/store/walletStore';
 import { signTransaction } from '../../src/crypto/Signer';
-import { insertTransaction } from '../../src/db/TransactionRepo';
+import { insertTransaction, insertRelayPacket, updateTransactionStatus } from '../../src/db/TransactionRepo';
 import { getNextNonce, incrementNonce } from '../../src/db/LedgerRepo';
 import { DEFAULT_CHAIN_ID } from '../../constants/chain';
 import { encryptForSender } from '../../src/crypto/Encryptor';
@@ -17,6 +18,7 @@ import { loadPrivateKey } from '../../src/crypto/KeyManager';
 import { MeshPacket } from '../../src/ble/PacketCodec';
 import { useMeshStore } from '../../src/store/meshStore';
 import { bytesToHex } from '@noble/hashes/utils';
+import { broadcastTransactionDirect } from '../../src/gateway/GatewaySync';
 
 export default function ConfirmScreen() {
   const router = useRouter();
@@ -25,9 +27,19 @@ export default function ConfirmScreen() {
   const { address, publicKey } = useWalletStore();
   const { addToRelayBuffer } = useMeshStore();
   const [sending, setSending] = useState(false);
+  const [relayMethod, setRelayMethod] = useState<'BLE Mesh' | 'Direct RPC'>('BLE Mesh');
 
   const eth = parseFloat(amount || '0');
   const recipientAddr = recipient || '';
+
+  // Check connectivity once on mount so the UI shows the expected relay method
+  useEffect(() => {
+    NetInfo.fetch().then((state) => {
+      if (state.isConnected && state.isInternetReachable !== false) {
+        setRelayMethod('Direct RPC');
+      }
+    });
+  }, []);
 
   const shortAddr = (addr: string) => addr ? `${addr.slice(0, 6)}···${addr.slice(-4)}` : '—';
 
@@ -41,7 +53,6 @@ export default function ConfirmScreen() {
       const amountWei = ethers.parseEther(amount).toString();
       const nonce = getNextNonce(address);
 
-      // Load private key once for both signing and encryption
       const privKey = await loadPrivateKey();
       if (!privKey) throw new Error('Private key not found');
       const privKeyHex = bytesToHex(privKey);
@@ -55,7 +66,6 @@ export default function ConfirmScreen() {
         timestamp: Date.now(),
       });
 
-      // Use the cryptographic txId from the signed transaction
       const txId = signed.txId.slice(0, 32);
 
       insertTransaction({
@@ -73,20 +83,38 @@ export default function ConfirmScreen() {
 
       incrementNonce(address);
 
-      const payload = JSON.stringify(signed);
-      const encrypted = encryptForSender(payload, privKeyHex);
+      // Check connectivity and choose the routing path
+      const netState = await NetInfo.fetch();
+      const hasInternet = netState.isConnected === true && netState.isInternetReachable !== false;
 
-      const packet: MeshPacket = {
-        packetId: txId.slice(0, 16),
-        ttl: 12,
-        senderPubKey: publicKey,
-        recipientPubKey: '',
-        encryptedPayload: encrypted,
-        relayChain: [],
-        createdAt: Date.now(),
-      };
+      if (hasInternet) {
+        // ── Direct path: broadcast straight to RPC, skip the mesh ──────────
+        const txHash = await broadcastTransactionDirect(
+          { to: recipientAddr, amount: amountWei, nonce },
+          privKeyHex,
+        );
+        updateTransactionStatus(txId, 'BROADCAST', txHash);
+      } else {
+        // ── Offline path: push into BLE mesh ────────────────────────────────
+        const payload = JSON.stringify(signed);
+        const encrypted = encryptForSender(payload, privKeyHex);
 
-      addToRelayBuffer(packet);
+        const packet: MeshPacket = {
+          packetId: txId.slice(0, 16),
+          ttl: 12,
+          senderPubKey: publicKey,
+          recipientPubKey: '',
+          encryptedPayload: encrypted,
+          relayChain: [],
+          createdAt: Date.now(),
+        };
+
+        // Persist to relay_buffer DB so GatewaySync can pick it up when
+        // internet eventually becomes available on this device
+        insertRelayPacket(packet.packetId, JSON.stringify(packet), packet.ttl);
+        addToRelayBuffer(packet);
+        updateTransactionStatus(txId, 'IN_MESH');
+      }
 
       router.push({ pathname: '/send/success', params: { amount, recipient: recipientAddr } });
     } catch (e: any) {
@@ -156,7 +184,7 @@ export default function ConfirmScreen() {
             </View>
             <View style={styles.detailRow}>
               <Text style={styles.detailLabel}>RELAY METHOD</Text>
-              <Text style={styles.detailValue}>BLE Mesh</Text>
+              <Text style={styles.detailValue}>{relayMethod}</Text>
             </View>
             <View style={styles.detailRow}>
               <Text style={styles.detailLabel}>FROM</Text>

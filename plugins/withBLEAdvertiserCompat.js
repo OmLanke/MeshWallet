@@ -11,15 +11,14 @@ const { withProjectBuildGradle } = require('@expo/config-plugins');
 
 const SUBPROJECTS_PATCH = `
 // Patch applied by plugins/withBLEAdvertiserCompat.js
-// react-native-ble-advertiser hardcodes compileSdkVersion 28 and buildToolsVersion
-// "28.0.3", which are not available in EAS build environments. Override all library
-// subprojects to use SDK 35 so the build succeeds.
+// react-native-ble-advertiser hardcodes compileSdkVersion 28 (old syntax, rejected
+// by AGP 8.x) and buildToolsVersion "28.0.3" (not installed on EAS).
+// Override all library subprojects using the modern AGP 8.x DSL.
 subprojects {
   afterEvaluate {
     if (it.plugins.hasPlugin('com.android.library') || it.plugins.hasPlugin('com.android.application')) {
       it.android {
-        compileSdkVersion 35
-        buildToolsVersion "35.0.0"
+        compileSdk 35
       }
     }
   }

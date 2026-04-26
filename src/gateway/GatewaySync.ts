@@ -1,6 +1,7 @@
 import * as BackgroundFetch from 'expo-background-fetch';
 import * as TaskManager from 'expo-task-manager';
 import NetInfo from '@react-native-community/netinfo';
+import { ethers } from 'ethers';
 import { db } from '../db/schema';
 import { decodePacket } from '../ble/PacketCodec';
 import { updateTransactionStatus } from '../db/TransactionRepo';
@@ -8,6 +9,8 @@ import { loadPrivateKey } from '../crypto/KeyManager';
 import { decryptFromSender } from '../crypto/Encryptor';
 import { bytesToHex } from '@noble/hashes/utils';
 import { useMeshStore } from '../store/meshStore';
+import { RPC_URL, RPC_FALLBACKS } from '../../constants/chain';
+import type { SignedTransaction } from '../crypto/Signer';
 
 const GATEWAY_TASK = 'MEINKAMPF_GATEWAY_SYNC';
 
@@ -101,4 +104,37 @@ export async function flushPendingToGateway(): Promise<void> {
   } catch {
     // Non-fatal
   }
+}
+
+/**
+ * Broadcast a signed transaction directly to the RPC endpoint (Sepolia).
+ * Uses ethers.Wallet to build and send a proper EIP-1559 transaction.
+ * Tries primary RPC then each fallback on failure.
+ *
+ * @returns The on-chain transaction hash.
+ */
+export async function broadcastTransactionDirect(
+  signedTx: Pick<SignedTransaction, 'to' | 'amount' | 'nonce'>,
+  privKeyHex: string,
+): Promise<string> {
+  const urls = [RPC_URL, ...RPC_FALLBACKS];
+  let lastError: unknown;
+
+  for (const url of urls) {
+    try {
+      const provider = new ethers.JsonRpcProvider(url);
+      const wallet = new ethers.Wallet('0x' + privKeyHex, provider);
+      const tx = await wallet.sendTransaction({
+        to: signedTx.to,
+        value: BigInt(signedTx.amount),
+        nonce: signedTx.nonce,
+        // EIP-1559 gas params auto-estimated by ethers
+      });
+      return tx.hash;
+    } catch (err) {
+      lastError = err;
+    }
+  }
+
+  throw lastError ?? new Error('All RPC endpoints unreachable');
 }
