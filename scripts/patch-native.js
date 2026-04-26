@@ -23,11 +23,11 @@ const patches = [
     transform: (src) =>
       src
         // AGP 8.x: compileSdkVersion → compileSdk (no suffix)
-        .replace(/compileSdkVersion\s+\d+/g, 'compileSdk 35')
+        .replace(/compileSdkVersion\s+\d+/g, 'compileSdk 36')
         // buildToolsVersion is bundled with AGP 8.x — remove the stale hardcode
         .replace(/\s*buildToolsVersion\s+"[^"]+"/g, '')
         // targetSdkVersion → targetSdk
-        .replace(/targetSdkVersion\s+\d+/g, 'targetSdk 35')
+        .replace(/targetSdkVersion\s+\d+/g, 'targetSdk 35')  // keep 35, only compileSdk needs 36
         // minSdkVersion → minSdk; raise to project minimum
         .replace(/minSdkVersion\s+\d+/g, 'minSdk 24'),
   },

@@ -18,7 +18,7 @@ subprojects {
   afterEvaluate {
     if (it.plugins.hasPlugin('com.android.library') || it.plugins.hasPlugin('com.android.application')) {
       it.android {
-        compileSdk 35
+        compileSdk 36
       }
     }
   }
