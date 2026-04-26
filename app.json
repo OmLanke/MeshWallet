@@ -12,24 +12,12 @@
       "typedRoutes": true
     },
     "plugins": [
-      "./plugins/withBLEAdvertiserCompat",
       "expo-router",
       "expo-font",
       [
         "expo-camera",
         {
           "cameraPermission": "Allow MeinKampf to access the camera to scan QR codes for wallet addresses."
-        }
-      ],
-      [
-        "react-native-ble-plx",
-        {
-          "isBackgroundEnabled": false,
-          "modes": [
-            "central",
-            "peripheral"
-          ],
-          "bluetoothAlwaysPermission": "Allow MeinKampf to use Bluetooth to communicate with nearby wallets."
         }
       ],
       [
