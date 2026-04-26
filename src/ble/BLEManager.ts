@@ -1,6 +1,44 @@
+/**
+ * BLEManager.ts — dual-role BLE layer
+ *
+ * Central  : react-native-ble-plx  (scan + GATT connect/read/write)
+ * Peripheral: react-native-ble-advertiser (advertisement beacon)
+ *
+ * ──────────────────────────────────────────────────────────────────────────────
+ * WHY react-native-ble-advertiser is split from ble-plx
+ * ──────────────────────────────────────────────────────────────────────────────
+ *  react-native-ble-plx v3.5.1 exposes Central mode only. Peripheral / GATT
+ *  server support is not available in its JS bridge (confirmed from source).
+ *  react-native-ble-advertiser handles BLE advertisement so the other device's
+ *  central scanner can discover us by our custom service UUID.
+ *
+ * ──────────────────────────────────────────────────────────────────────────────
+ * iOS CBPeripheralManager timing bug (silent advertisement failure)
+ * ──────────────────────────────────────────────────────────────────────────────
+ *  BLEAdvertiser.setCompanyId() re-creates CBPeripheralManager internally.
+ *  Calling broadcast() immediately afterwards fires startAdvertising: before the
+ *  new manager reaches CBPeripheralManagerStatePoweredOn → advertisement silently
+ *  never starts. Fix: on iOS do NOT call setCompanyId() before broadcast().
+ *  The CBPeripheralManager created in the module's -init will be ready long before
+ *  the user enables the mesh relay. If it is not (first-launch race), we verify
+ *  with isActive() and retry up to ADV_MAX_RETRIES times.
+ *
+ * ──────────────────────────────────────────────────────────────────────────────
+ * Scan error recovery
+ * ──────────────────────────────────────────────────────────────────────────────
+ *  On Android a BleError in the scan callback kills the scan session — no more
+ *  devices will appear. We restart the scan after SCAN_RESTART_DELAY_MS.
+ */
+
 import { BleManager, Device, BleError, State } from 'react-native-ble-plx';
 import { Platform, PermissionsAndroid } from 'react-native';
-import * as BLEAdvertiser from 'react-native-ble-advertiser';
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const BLEAdvertiser = require('react-native-ble-advertiser') as {
+  setCompanyId: (id: number) => void;
+  broadcast: (uuid: string, payload: number[], options: Record<string, unknown>) => Promise<string>;
+  stopBroadcast: () => Promise<string>;
+  isActive: () => Promise<boolean>;
+};
 import {
   BLE_SERVICE_UUID,
   BLE_TX_CHAR_UUID,
@@ -12,13 +50,19 @@ import { Buffer } from 'buffer';
 const PLATFORM = Platform.OS === 'ios' ? 'iOS' : 'Android';
 const TAG = `[BLEManager/${PLATFORM}]`;
 
+const MK_COMPANY_ID = 0x4d4b; // ASCII 'MK'
+
+const SCAN_RESTART_DELAY_MS = 3_000;
+const ADV_RETRY_DELAY_MS = 2_000;
+const ADV_MAX_RETRIES = 4;
+const IOS_ADV_VERIFY_DELAY_MS = 1_500;
+
 let _bleManager: BleManager | null = null;
 function getBleManager(): BleManager {
   if (!_bleManager) _bleManager = new BleManager();
   return _bleManager;
 }
 
-// Waits until BLE is in PoweredOn state. Rejects if it's PoweredOff or Unsupported.
 export function waitForPoweredOn(timeoutMs = 10_000): Promise<void> {
   return new Promise((resolve, reject) => {
     const manager = getBleManager();
@@ -28,7 +72,7 @@ export function waitForPoweredOn(timeoutMs = 10_000): Promise<void> {
     }, timeoutMs);
 
     const sub = manager.onStateChange((state: State) => {
-      console.log(TAG, 'BLE state changed:', state);
+      console.log(TAG, 'BLE state:', state);
       if (state === State.PoweredOn) {
         clearTimeout(timer);
         sub.remove();
@@ -42,7 +86,7 @@ export function waitForPoweredOn(timeoutMs = 10_000): Promise<void> {
         sub.remove();
         reject(new Error('Bluetooth not supported on this device'));
       }
-    }, true); // true = emit current state immediately
+    }, true);
   });
 }
 
@@ -54,8 +98,18 @@ export async function requestBLEPermissions(): Promise<boolean> {
   if (apiLevel < 31) {
     const granted = await PermissionsAndroid.request(
       PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION,
+      {
+        title: 'Location Permission Required',
+        message:
+          'MeinKampf uses Bluetooth to find nearby wallets. ' +
+          'Android requires location access for Bluetooth scanning.',
+        buttonPositive: 'Allow',
+        buttonNegative: 'Deny',
+      },
     );
-    return granted === PermissionsAndroid.RESULTS.GRANTED;
+    const ok = granted === PermissionsAndroid.RESULTS.GRANTED;
+    console.log(TAG, 'ACCESS_FINE_LOCATION:', ok ? 'GRANTED' : 'DENIED');
+    return ok;
   }
 
   const results = await PermissionsAndroid.requestMultiple([
@@ -64,108 +118,166 @@ export async function requestBLEPermissions(): Promise<boolean> {
     PermissionsAndroid.PERMISSIONS.BLUETOOTH_ADVERTISE,
   ]);
 
-  const allGranted = Object.values(results).every((r) => r === PermissionsAndroid.RESULTS.GRANTED);
-  console.log(TAG, 'BLE permissions result:', allGranted ? 'ALL GRANTED' : 'SOME DENIED', JSON.stringify(results));
+  const allGranted = Object.values(results).every(
+    (r) => r === PermissionsAndroid.RESULTS.GRANTED,
+  );
+  console.log(
+    TAG,
+    'BLE permissions:',
+    allGranted ? 'ALL GRANTED' : 'SOME DENIED',
+    JSON.stringify(results),
+  );
   return allGranted;
 }
 
-// ─── Central: Scanning ───────────────────────────────────────────────────────
+let _scanActive = false;
+let _scanRestartTimer: ReturnType<typeof setTimeout> | null = null;
+let _scanCallbacks: {
+  onPacketReceived: (packet: MeshPacket, device: Device) => void;
+  onDeviceSeen?: (deviceId: string, deviceName: string | null, rssi: number | null) => void;
+} | null = null;
 
 export function startScanning(
   onPacketReceived: (packet: MeshPacket, device: Device) => void,
   onDeviceSeen?: (deviceId: string, deviceName: string | null, rssi: number | null) => void,
 ): void {
-  console.log(TAG, 'startScanning — waiting for BLE PoweredOn...');
-  waitForPoweredOn().then(() => _doStartScanning(onPacketReceived, onDeviceSeen)).catch((err: Error) => {
-    console.error(TAG, 'startScanning — BLE not ready:', err.message);
-  });
+  _scanCallbacks = { onPacketReceived, onDeviceSeen };
+  console.log(TAG, 'startScanning — requesting permissions + waiting for PoweredOn...');
+  (async () => {
+    try {
+      const permOk = await requestBLEPermissions();
+      if (!permOk) {
+        console.error(TAG, 'startScanning — BLE permissions denied');
+        return;
+      }
+      await waitForPoweredOn();
+      _doStartScanning(onPacketReceived, onDeviceSeen);
+    } catch (err: any) {
+      console.error(TAG, 'startScanning — BLE not ready:', err.message);
+    }
+  })();
 }
 
 function _doStartScanning(
   onPacketReceived: (packet: MeshPacket, device: Device) => void,
   onDeviceSeen?: (deviceId: string, deviceName: string | null, rssi: number | null) => void,
 ): void {
-  console.log(TAG, 'startScanning — BLE ready, filtering for service UUID:', BLE_SERVICE_UUID);
+  if (_scanActive) {
+    console.log(TAG, '_doStartScanning — already active');
+    return;
+  }
+  _scanActive = true;
+  console.log(TAG, '_doStartScanning — scanning for service UUID:', BLE_SERVICE_UUID);
+
   getBleManager().startDeviceScan(
     [BLE_SERVICE_UUID],
     { allowDuplicates: true },
     async (error: BleError | null, device: Device | null) => {
       if (error) {
-        console.warn(TAG, 'startDeviceScan error:', error.message, 'errorCode:', error.errorCode);
+        console.error(
+          TAG,
+          'Scan error — code:', error.errorCode,
+          'reason:', error.message,
+          '— restarting in', SCAN_RESTART_DELAY_MS, 'ms',
+        );
+        _scanActive = false;
+        getBleManager().stopDeviceScan();
+        if (_scanRestartTimer) clearTimeout(_scanRestartTimer);
+        _scanRestartTimer = setTimeout(() => {
+          _scanRestartTimer = null;
+          if (_scanCallbacks) {
+            console.log(TAG, 'Restarting scan after error...');
+            _doStartScanning(
+              _scanCallbacks.onPacketReceived,
+              _scanCallbacks.onDeviceSeen,
+            );
+          }
+        }, SCAN_RESTART_DELAY_MS);
         return;
       }
       if (!device) return;
 
-      console.log(TAG, 'Device found during scan — id:', device.id, 'name:', device.name ?? '(none)', 'rssi:', device.rssi);
-
-      // Notify immediately — before any connect attempt — so peer count updates right away
-      if (onDeviceSeen) onDeviceSeen(device.id, device.name ?? null, device.rssi ?? null);
+      if (onDeviceSeen) {
+        onDeviceSeen(device.id, device.name ?? null, device.rssi ?? null);
+      }
+      console.log(
+        TAG,
+        'Peer seen — id:', device.id,
+        'name:', device.name ?? '(none)',
+        'rssi:', device.rssi,
+      );
 
       try {
-        console.log(TAG, 'Connecting to', device.id, '...');
-        const connected = await device.connect({ timeout: 5000 });
-        console.log(TAG, 'Connected to', device.id, '— discovering services...');
+        const connected = await device.connect({ timeout: 5_000 });
         await connected.discoverAllServicesAndCharacteristics();
-
         const characteristic = await connected.readCharacteristicForService(
           BLE_SERVICE_UUID,
           BLE_RX_CHAR_UUID,
         );
-
         if (characteristic.value) {
           const decoded = Buffer.from(characteristic.value, 'base64').toString('utf8');
           const packet = decodePacket(decoded);
           if (packet) {
-            console.log(TAG, 'Packet decoded from', device.id, '— packetId:', packet.packetId, 'ttl:', packet.ttl);
+            console.log(TAG, 'Mesh packet from GATT on', device.id, '— id:', packet.packetId);
             onPacketReceived(packet, device);
           } else {
-            console.warn(TAG, 'Failed to decode packet from', device.id, '— raw:', decoded.slice(0, 80));
+            console.warn(TAG, 'GATT decode failed from', device.id, '— raw:', decoded.slice(0, 80));
           }
-        } else {
-          console.log(TAG, 'RX characteristic value is null on', device.id);
         }
-
         await connected.cancelConnection();
-      } catch (err: any) {
-        console.warn(TAG, 'startScanning connect/read error for', device.id, '—', err?.message ?? err);
+      } catch (gattErr: any) {
+        console.log(
+          TAG,
+          'GATT unavailable on', device.id, '—', gattErr?.message ?? gattErr,
+          '(peer counted via advertisement)',
+        );
       }
     },
   );
 }
 
 export function stopScanning(): void {
-  console.log(TAG, 'stopScanning called');
+  console.log(TAG, 'stopScanning');
+  if (_scanRestartTimer) {
+    clearTimeout(_scanRestartTimer);
+    _scanRestartTimer = null;
+  }
+  _scanCallbacks = null;
+  _scanActive = false;
   getBleManager().stopDeviceScan();
 }
 
-// Lightweight peer discovery — no connect, no packet decode.
-// Fires onDeviceFound the first time we see each device advertising BLE_SERVICE_UUID.
 export function scanForPeers(
   onDeviceFound: (deviceId: string, deviceName: string | null) => void,
 ): void {
-  console.log(TAG, 'scanForPeers — waiting for BLE PoweredOn...');
   const seenThisScan = new Set<string>();
-  waitForPoweredOn().then(() => {
-    console.log(TAG, 'scanForPeers — BLE ready, scanning for UUID:', BLE_SERVICE_UUID);
-    getBleManager().startDeviceScan(
-      [BLE_SERVICE_UUID],
-      { allowDuplicates: false },
-      (error: BleError | null, device: Device | null) => {
-        if (error) {
-          console.warn(TAG, 'scanForPeers error — code:', error.errorCode, 'msg:', error.message);
-          return;
-        }
-        if (!device) return;
-        console.log(TAG, 'scanForPeers — device seen:', device.id, 'name:', device.name ?? '(none)', 'rssi:', device.rssi, 'mfr:', device.manufacturerData ? device.manufacturerData.slice(0, 8) : 'none');
-        if (seenThisScan.has(device.id)) return;
-        seenThisScan.add(device.id);
-        console.log(TAG, 'scanForPeers — NEW peer found:', device.id, device.name ?? '(none)');
-        onDeviceFound(device.id, device.name ?? null);
-      },
-    );
-  }).catch((err: Error) => {
-    console.error(TAG, 'scanForPeers — BLE not ready:', err.message);
-  });
+  console.log(TAG, 'scanForPeers — waiting for PoweredOn...');
+  waitForPoweredOn()
+    .then(() => {
+      console.log(TAG, 'scanForPeers — scanning for UUID:', BLE_SERVICE_UUID);
+      getBleManager().startDeviceScan(
+        [BLE_SERVICE_UUID],
+        { allowDuplicates: false },
+        (error: BleError | null, device: Device | null) => {
+          if (error) {
+            console.warn(TAG, 'scanForPeers error — code:', error.errorCode, 'msg:', error.message);
+            return;
+          }
+          if (!device || seenThisScan.has(device.id)) return;
+          seenThisScan.add(device.id);
+          console.log(
+            TAG,
+            'scanForPeers — NEW peer:', device.id,
+            device.name ?? '(no name)',
+            'rssi:', device.rssi,
+          );
+          onDeviceFound(device.id, device.name ?? null);
+        },
+      );
+    })
+    .catch((err: Error) => {
+      console.error(TAG, 'scanForPeers — BLE not ready:', err.message);
+    });
 }
 
 export async function writePacketToDevice(
@@ -174,19 +286,16 @@ export async function writePacketToDevice(
 ): Promise<boolean> {
   try {
     console.log(TAG, 'writePacketToDevice — connecting to', deviceId);
-    const device = await getBleManager().connectToDevice(deviceId, { timeout: 5000 });
+    const device = await getBleManager().connectToDevice(deviceId, { timeout: 5_000 });
     await device.discoverAllServicesAndCharacteristics();
-
     const encoded = Buffer.from(encodePacket(packet)).toString('base64');
-
     await device.writeCharacteristicWithResponseForService(
       BLE_SERVICE_UUID,
       BLE_TX_CHAR_UUID,
       encoded,
     );
-
     await device.cancelConnection();
-    console.log(TAG, 'writePacketToDevice — packet written to', deviceId);
+    console.log(TAG, 'writePacketToDevice — success to', deviceId);
     return true;
   } catch (err: any) {
     console.warn(TAG, 'writePacketToDevice — failed for', deviceId, ':', err?.message ?? err);
@@ -194,64 +303,105 @@ export async function writePacketToDevice(
   }
 }
 
-// ─── Peripheral: Advertising ─────────────────────────────────────────────────
-// Uses react-native-ble-advertiser for true BLE peripheral advertising on both
-// iOS (CBPeripheralManager) and Android (BluetoothLeAdvertiser).
-// The service UUID in the advertisement allows scanners using [BLE_SERVICE_UUID]
-// filter to discover this device without requiring a GATT connection.
-
-// MeinKampf company ID — used for manufacturer-specific data in the advertisement
-const MK_COMPANY_ID = 0x4d4b; // ASCII 'MK'
-
-let isAdvertising = false;
+let _isAdvertising = false;
+let _advRetryCount = 0;
+let _advRetryTimer: ReturnType<typeof setTimeout> | null = null;
 
 export async function startAdvertising(
   _currentPacket: MeshPacket | null,
   _onPacketWritten: (packet: MeshPacket) => void,
 ): Promise<void> {
-  if (isAdvertising) {
-    console.log(TAG, 'startAdvertising — already advertising, skipping');
+  if (_isAdvertising) {
+    console.log(TAG, 'startAdvertising — already active');
     return;
   }
-  try {
-    if (Platform.OS === 'android') {
-      const ok = await requestBLEPermissions();
-      if (!ok) {
-        console.warn(TAG, 'startAdvertising — BLE permissions denied on Android');
-        return;
-      }
+
+  if (Platform.OS === 'android') {
+    const permOk = await requestBLEPermissions();
+    if (!permOk) {
+      console.warn(TAG, 'startAdvertising — BLE permissions denied on Android');
+      return;
     }
-    console.log(TAG, 'startAdvertising — starting BLE advertisement for service UUID:', BLE_SERVICE_UUID);
     BLEAdvertiser.setCompanyId(MK_COMPANY_ID);
+    console.log(TAG, 'startAdvertising [Android] — setCompanyId done');
+  } else {
+    console.log(TAG, 'startAdvertising [iOS] — using CBPeripheralManager from module init');
+  }
+
+  await _doStartAdvertising();
+}
+
+async function _doStartAdvertising(): Promise<void> {
+  try {
+    console.log(TAG, '_doStartAdvertising — broadcasting UUID:', BLE_SERVICE_UUID);
     await BLEAdvertiser.broadcast(BLE_SERVICE_UUID, [0x4d, 0x4b], {
-      advertiseMode: 2, // ADVERTISE_MODE_LOW_LATENCY
-      txPowerLevel: 3,  // ADVERTISE_TX_POWER_HIGH
+      advertiseMode: 2,
+      txPowerLevel: 3,
       connectable: false,
       includeDeviceName: false,
       includeTxPowerLevel: false,
     });
-    isAdvertising = true;
-    console.log(TAG, 'startAdvertising — ACTIVE, broadcasting service UUID:', BLE_SERVICE_UUID);
+
+    if (Platform.OS === 'ios') {
+      await new Promise<void>((res) => setTimeout(res, IOS_ADV_VERIFY_DELAY_MS));
+      let active = false;
+      try {
+        active = await BLEAdvertiser.isActive();
+      } catch (_) {
+        active = false;
+      }
+      if (!active) {
+        console.warn(
+          TAG,
+          `[iOS] CBPeripheralManager not advertising after ${IOS_ADV_VERIFY_DELAY_MS}ms — will retry`,
+        );
+        await _retryAdvertising();
+        return;
+      }
+    }
+
+    _isAdvertising = true;
+    _advRetryCount = 0;
+    console.log(TAG, 'startAdvertising — ACTIVE for UUID:', BLE_SERVICE_UUID);
   } catch (err: any) {
-    console.error(TAG, 'startAdvertising — FAILED:', err?.message ?? err);
+    console.error(TAG, '_doStartAdvertising — broadcast() FAILED:', err?.message ?? err);
+    await _retryAdvertising();
   }
 }
 
-export async function updateAdvertisedPacket(_packet: MeshPacket): Promise<void> {
-  // Packet content not embedded in advertisement — discovery-only mode
+async function _retryAdvertising(): Promise<void> {
+  if (_advRetryCount >= ADV_MAX_RETRIES) {
+    console.error(TAG, `Advertisement failed after ${ADV_MAX_RETRIES} attempts — giving up`);
+    return;
+  }
+  _advRetryCount++;
+  console.log(TAG, `Advertisement retry ${_advRetryCount}/${ADV_MAX_RETRIES} in ${ADV_RETRY_DELAY_MS}ms`);
+  await new Promise<void>((res) => {
+    _advRetryTimer = setTimeout(res, ADV_RETRY_DELAY_MS);
+  });
+  _advRetryTimer = null;
+  await _doStartAdvertising();
 }
 
+export async function updateAdvertisedPacket(_packet: MeshPacket): Promise<void> {}
+
 export async function stopAdvertising(): Promise<void> {
-  if (!isAdvertising) return;
+  if (_advRetryTimer) {
+    clearTimeout(_advRetryTimer);
+    _advRetryTimer = null;
+  }
+  _advRetryCount = 0;
+  if (!_isAdvertising) return;
   try {
     await BLEAdvertiser.stopBroadcast();
-    isAdvertising = false;
+    _isAdvertising = false;
     console.log(TAG, 'stopAdvertising — stopped');
   } catch (err: any) {
     console.error(TAG, 'stopAdvertising — error:', err?.message ?? err);
+    _isAdvertising = false;
   }
 }
 
 export function isCurrentlyAdvertising(): boolean {
-  return isAdvertising;
+  return _isAdvertising;
 }

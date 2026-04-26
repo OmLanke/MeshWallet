@@ -1,7 +1,30 @@
-import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { NativeModules, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+
+// expo-camera's native module may be absent in older EAS dev builds.
+// Guard the import so the app doesn't crash on Android when it's missing.
+const cameraAvailable = !!NativeModules.ExpoCamera;
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+let CameraView: any = null;
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+let useCameraPermissionsImpl: (() => any) | null = null;
+if (cameraAvailable) {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const cam = require('expo-camera');
+    CameraView = cam.CameraView;
+    useCameraPermissionsImpl = cam.useCameraPermissions;
+  } catch (_) {}
+}
+
+function useCameraPermissions(): [{ granted: boolean } | null, () => Promise<void>] {
+  if (useCameraPermissionsImpl) {
+    // eslint-disable-next-line react-hooks/rules-of-hooks
+    return useCameraPermissionsImpl();
+  }
+  return [null, async () => {}];
+}
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors } from '../../src/constants/colors';
@@ -44,6 +67,23 @@ export default function QRScanScreen() {
     setTimeout(() => {
       router.replace({ pathname: '/send/confirm', params: { amount, recipient: resolved } });
     }, 300);
+  }
+
+  if (!cameraAvailable) {
+    return (
+      <View style={[styles.root, styles.centered, { paddingTop: insets.top }]}>
+        <AmbienceLayer variant="send" />
+        <Ionicons name="camera-outline" size={48} color={Colors.onSurfaceVariant} style={{ marginBottom: 20 }} />
+        <Text style={styles.deniedTitle}>Camera Not Available</Text>
+        <Text style={styles.deniedBody}>
+          This build does not include the camera module.{'\n'}
+          Use Manual or BLE mode to send a payment.
+        </Text>
+        <TouchableOpacity style={styles.backLink} onPress={() => router.back()}>
+          <Text style={styles.backLinkText}>← Go back</Text>
+        </TouchableOpacity>
+      </View>
+    );
   }
 
   if (!permission) {

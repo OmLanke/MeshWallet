@@ -5,6 +5,7 @@ import {
   Animated,
   Clipboard,
   Easing,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -91,6 +92,12 @@ export default function SendAmountScreen() {
         </TouchableOpacity>
       </View>
 
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+      >
       {/* Protocol label */}
       <View style={styles.labelBlock}>
         <Text style={styles.protocolLabel}>TRANSACTION PROTOCOL</Text>
@@ -244,8 +251,9 @@ export default function SendAmountScreen() {
           </TouchableOpacity>
         ))}
       </View>
+      </ScrollView>
 
-      {/* CTA */}
+      {/* CTA — pinned at bottom */}
       <View style={[styles.footer, { paddingBottom: insets.bottom + 20 }]}>
         <TouchableOpacity
           activeOpacity={ctaDisabled ? 1 : 0.85}
@@ -287,6 +295,8 @@ export default function SendAmountScreen() {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: Colors.background },
+  scroll: { flex: 1 },
+  scrollContent: { paddingBottom: 8 },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: 'rgba(0,229,204,0.08)' },
   backBtn: { width: 40, height: 40, borderRadius: 9999, alignItems: 'center', justifyContent: 'center' },
   headerTitle: { fontSize: 20, fontWeight: '700', color: Colors.primaryContainer, letterSpacing: -0.5, fontFamily: 'SpaceGrotesk_700Bold' },
