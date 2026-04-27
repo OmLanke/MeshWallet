@@ -103,7 +103,7 @@ export default function OnboardingScreen() {
       {/* Header */}
       <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
         <MaterialCommunityIcons name="shield-account" size={22} color={Colors.primaryContainer} />
-        <Text style={styles.headerTitle}>MEINKAMPF</Text>
+        <Text style={styles.headerTitle}>MESHWALLET</Text>
       </View>
       <View style={styles.headerLine} />
 

@@ -7,7 +7,7 @@ describe('Encryptor', () => {
   const mockPrivKey = bytesToHex(new Uint8Array(32).fill(0xab));
 
   it('encrypts and decrypts round-trip', () => {
-    const plaintext = 'Hello, MeinKampf!';
+    const plaintext = 'Hello, MeshWallet!';
     const encrypted = encryptForSender(plaintext, mockPrivKey);
     const decrypted = decryptFromSender(encrypted, mockPrivKey);
     expect(decrypted).toBe(plaintext);

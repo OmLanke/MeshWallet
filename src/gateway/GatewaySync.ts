@@ -13,7 +13,7 @@ import { RPC_URL, RPC_FALLBACKS } from '../../constants/chain';
 import { DEFAULT_CHAIN_ID } from '../../constants/chain';
 import type { SignedTransaction } from '../crypto/Signer';
 
-const GATEWAY_TASK = 'MEINKAMPF_GATEWAY_SYNC';
+const GATEWAY_TASK = 'MESHWALLET_GATEWAY_SYNC';
 
 async function getPrivKeyHex(): Promise<string | null> {
   const privKey = await loadPrivateKey();

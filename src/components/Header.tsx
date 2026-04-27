@@ -18,7 +18,7 @@ export function Header({ rightSlot, leftSlot, showOfflineBadge }: Props) {
       {leftSlot ?? (
         <View style={styles.logo}>
           <MaterialCommunityIcons name="shield-lock" size={22} color={Colors.primaryContainer} />
-          <Text style={styles.logoText}>MeinKampf</Text>
+          <Text style={styles.logoText}>MeshWallet</Text>
         </View>
       )}
       {showOfflineBadge && (

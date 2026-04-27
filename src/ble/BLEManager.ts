@@ -45,7 +45,7 @@ export function initMeshIdentity(userId: string): void {
 function getProtocol(): OfflineProtocol {
   if (!_protocol) {
     _protocol = new OfflineProtocol({
-      appId: 'meinkampf-wallet',
+      appId: 'meshwallet',
       userId: _myUserId,
     });
   }
@@ -86,7 +86,7 @@ export async function requestBLEPermissions(): Promise<boolean> {
       {
         title: 'Location Permission Required',
         message:
-          'MeinKampf uses Bluetooth to find nearby wallets. ' +
+          'MeshWallet uses Bluetooth to find nearby wallets. ' +
           'Android requires location access for Bluetooth scanning.',
         buttonPositive: 'Allow',
         buttonNegative: 'Deny',

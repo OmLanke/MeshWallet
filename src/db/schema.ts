@@ -1,6 +1,6 @@
 import * as SQLite from 'expo-sqlite';
 
-export const db = SQLite.openDatabaseSync('meinkampf.db');
+export const db = SQLite.openDatabaseSync('meshwallet.db');
 
 export function initSchema(): void {
   db.execSync(`

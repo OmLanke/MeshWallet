@@ -1,4 +1,4 @@
-# meinkampf
+# MeshWallet
 
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6?logo=typescript&logoColor=white)
 ![React Native](https://img.shields.io/badge/React_Native-0.81-61DAFB?logo=react&logoColor=black)
@@ -16,7 +16,7 @@
 
 ## Table of Contents
 
-- [What is meinkampf?](#what-is-meinkampf)
+- [What is MeshWallet?](#what-is-MeshWallet)
 - [Architecture Overview](#architecture-overview)
 - [Transaction Flow](#transaction-flow)
 - [Tech Stack](#tech-stack)
@@ -30,9 +30,9 @@
 
 ---
 
-## What is meinkampf?
+## What is MeshWallet?
 
-**meinkampf** is a self-custodial Ethereum mobile wallet that routes signed transactions through a BLE (Bluetooth Low Energy) device mesh when no internet is available. Any phone running the app acts as a relay node; when a node gains connectivity it flushes buffered transactions to an Ethereum RPC endpoint (Sepolia testnet) and polls for confirmation.
+**MeshWallet** is a self-custodial Ethereum mobile wallet that routes signed transactions through a BLE (Bluetooth Low Energy) device mesh when no internet is available. Any phone running the app acts as a relay node; when a node gains connectivity it flushes buffered transactions to an Ethereum RPC endpoint (Sepolia testnet) and polls for confirmation.
 
 The wallet generates secp256k1 key pairs natively, stores private keys in the OS secure enclave (via `expo-secure-store`), and signs transactions locally using `@noble/curves`. WalletConnect v2 integration allows dApp pairing. The design assumes an adversarial environment: every packet is AES-256-GCM encrypted, carries a TTL, and is deduplicated before relay.
 
@@ -170,7 +170,7 @@ sequenceDiagram
 ## Project Structure
 
 ```
-meinkampf/
+MeshWallet/
 ├── app/                        # Expo Router file-based screens
 │   ├── (tabs)/                 # Bottom-tab group
 │   │   ├── wallet.tsx          # Main balance + recent txs
@@ -254,8 +254,8 @@ meinkampf/
 1. **Clone and install dependencies**
 
    ```sh
-   git clone https://github.com/mkwallet/meinkampf.git
-   cd meinkampf
+   git clone https://github.com/mkwallet/MeshWallet.git
+   cd MeshWallet
    npm install
    ```
 

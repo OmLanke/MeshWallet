@@ -1,8 +1,8 @@
 {
   "expo": {
-    "name": "meinkampf",
-    "slug": "meinkampf",
-    "scheme": "meinkampf",
+    "name": "MeshWallet",
+    "slug": "meshwallet",
+    "scheme": "meshwallet",
     "version": "1.0.0",
     "web": {
       "favicon": "./assets/favicon.png"
@@ -18,7 +18,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Allow MeinKampf to access the camera to scan QR codes for wallet addresses."
+          "cameraPermission": "Allow MeshWallet to access the camera to scan QR codes for wallet addresses."
         }
       ]
     ],
@@ -38,9 +38,9 @@
       "bundleIdentifier": "com.omlanke.mkwallet",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
-        "NSCameraUsageDescription": "Allow MeinKampf to access the camera to scan QR wallet addresses.",
-        "NSBluetoothAlwaysUsageDescription": "Allow MeinKampf to use Bluetooth to communicate with nearby wallets.",
-        "NSBluetoothPeripheralUsageDescription": "Allow MeinKampf to use Bluetooth for mesh networking.",
+        "NSCameraUsageDescription": "Allow MeshWallet to access the camera to scan QR wallet addresses.",
+        "NSBluetoothAlwaysUsageDescription": "Allow MeshWallet to use Bluetooth to communicate with nearby wallets.",
+        "NSBluetoothPeripheralUsageDescription": "Allow MeshWallet to use Bluetooth for mesh networking.",
         "UIBackgroundModes": ["bluetooth-central", "bluetooth-peripheral"]
       }
     },
@@ -51,7 +51,7 @@
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#0A0A0F"
       },
-      "package": "com.unchanted.meinkampf",
+      "package": "com.unchanted.meshwallet",
       "permissions": [
         "android.permission.BLUETOOTH",
         "android.permission.BLUETOOTH_ADMIN",

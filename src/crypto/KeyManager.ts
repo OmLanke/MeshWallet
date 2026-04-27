@@ -4,7 +4,7 @@ import { secp256k1 as secp } from '@noble/curves/secp256k1';
 import { keccak_256 } from '@noble/hashes/sha3';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 
-const PRIVKEY_STORAGE_KEY = 'meinkampf_privkey';
+const PRIVKEY_STORAGE_KEY = 'meshwallet_privkey';
 
 export async function generateAndStoreKeyPair(): Promise<{ address: string; publicKey: string }> {
   const randomBytes = await Crypto.getRandomBytesAsync(32);

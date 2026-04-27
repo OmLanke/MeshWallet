@@ -27,7 +27,7 @@ export default function ProfileScreen() {
         text: 'Reset',
         style: 'destructive',
         onPress: async () => {
-          await SecureStore.deleteItemAsync('meinkampf_privkey');
+          await SecureStore.deleteItemAsync('meshwallet_privkey');
           useWalletStore.getState().reset();
           router.replace('/onboarding');
         },
