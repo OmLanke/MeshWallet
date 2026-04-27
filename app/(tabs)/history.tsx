@@ -41,7 +41,12 @@ function TxCard({ tx }: { tx: Transaction }) {
           </View>
           <View style={styles.txInfo}>
             <View style={styles.txNameRow}>
-              <Text style={styles.txName}>{label}</Text>
+              <Text style={styles.txName} numberOfLines={1}>{label}</Text>
+            </View>
+            <View style={styles.txMetaRow}>
+              <Text style={styles.txAddr} numberOfLines={1}>
+                {date.toLocaleDateString()} • {date.toLocaleTimeString()}
+              </Text>
               <View style={[styles.badge, { borderColor: StatusColors[tx.status] ?? Colors.outline }]}>
                 <View style={[styles.badgeDot, { backgroundColor: StatusColors[tx.status] ?? Colors.outline }]} />
                 <Text style={[styles.badgeText, { color: StatusColors[tx.status] ?? Colors.onSurfaceVariant }]}>
@@ -49,9 +54,6 @@ function TxCard({ tx }: { tx: Transaction }) {
                 </Text>
               </View>
             </View>
-            <Text style={styles.txAddr}>
-              {date.toLocaleDateString()} • {date.toLocaleTimeString()}
-            </Text>
           </View>
         </View>
         <View style={styles.txRight}>
@@ -207,16 +209,17 @@ const styles = StyleSheet.create({
   txCard: { backgroundColor: '#141420', borderRadius: 12, borderWidth: 1, borderColor: Colors.white15, flexDirection: 'row', overflow: 'hidden' },
   txAccent: { width: 5 },
   txBody: { flex: 1, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 14 },
-  txLeft: { flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1 },
+  txLeft: { flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1, minWidth: 0, marginRight: 12 },
   txAvatar: { width: 40, height: 40, borderRadius: 9999, backgroundColor: Colors.surfaceContainerHighest, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: Colors.white5 },
   txAvatarText: { fontSize: 16, fontWeight: '700', color: Colors.onSurfaceVariant, fontFamily: 'SpaceGrotesk_700Bold' },
-  txInfo: { flex: 1, gap: 4 },
+  txInfo: { flex: 1, gap: 5, minWidth: 0 },
   txNameRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  txName: { fontSize: 14, fontWeight: '700', color: Colors.onSurface, fontFamily: 'Inter_500Medium' },
-  txAddr: { fontSize: 10, color: Colors.onSurfaceVariant, fontFamily: 'Inter_400Regular' },
-  txRight: { alignItems: 'flex-end', gap: 3 },
+  txName: { flexShrink: 1, fontSize: 14, fontWeight: '700', color: Colors.onSurface, fontFamily: 'Inter_500Medium' },
+  txMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 6, minWidth: 0 },
+  txAddr: { flexShrink: 1, fontSize: 10, color: Colors.onSurfaceVariant, fontFamily: 'Inter_400Regular' },
+  txRight: { minWidth: 112, alignItems: 'flex-end', justifyContent: 'center' },
   txAmount: { fontSize: 16, fontWeight: '700', color: Colors.onSurface, fontFamily: 'SpaceGrotesk_700Bold' },
-  badge: { flexDirection: 'row', alignItems: 'center', gap: 4, borderWidth: 1, borderRadius: 4, paddingHorizontal: 6, paddingVertical: 2 },
+  badge: { flexDirection: 'row', alignItems: 'center', gap: 4, borderWidth: 1, borderRadius: 4, paddingHorizontal: 6, paddingVertical: 2, flexShrink: 0 },
   badgeDot: { width: 5, height: 5, borderRadius: 9999 },
   badgeText: { fontSize: 8, fontWeight: '700', letterSpacing: 0.5, fontFamily: 'Inter_500Medium' },
   emptyCard: { padding: 32, alignItems: 'center', gap: 12, backgroundColor: Colors.surfaceContainerLow, borderRadius: 16, borderWidth: 1, borderColor: Colors.white15 },
