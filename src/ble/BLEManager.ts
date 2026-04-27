@@ -236,13 +236,24 @@ export function scanForPeers(
       const protocol = getProtocol();
       protocol.on('neighbor_discovered', (event: NeighborDiscoveredEvent) => {
         console.log(TAG, 'scanForPeers — peer found:', event.peer_id.slice(0, 16) + '…');
+
+        // Pairing requires peers that advertise a full uncompressed secp256k1
+        // public key (130 hex chars, starts with "04") as userId.
+        const peerId = event.peer_id;
+        const isWalletPubKey = /^04[0-9a-fA-F]{128}$/.test(peerId);
+        if (!isWalletPubKey) {
+          console.log(TAG, 'scanForPeers — skipping non-wallet peer id:', peerId.slice(0, 16) + '…');
+          return;
+        }
+
         let walletAddress: string | null = null;
         try {
-          walletAddress = computeAddress('0x' + event.peer_id);
+          walletAddress = computeAddress('0x' + peerId);
         } catch {
-          // peer_id is not a valid public key (e.g. non-wallet peer); leave null
+          // Should be rare after prevalidation; still guard against malformed input.
         }
-        onDeviceFound(event.peer_id, walletAddress);
+
+        onDeviceFound(peerId, walletAddress);
       });
       await ensureStarted();
     } catch (err: any) {

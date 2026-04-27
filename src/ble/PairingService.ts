@@ -7,7 +7,7 @@ import {
   stopScanning,
   scanForPeers,
 } from './BLEManager';
-import { getPublicKey } from '../crypto/KeyManager';
+import { deriveAddress, getPublicKey } from '../crypto/KeyManager';
 import { bytesToHex } from '@noble/hashes/utils';
 import { MeshPacket } from './PacketCodec';
 
@@ -42,6 +42,7 @@ export async function startPeerDiscovery(
   if (!pubKey) throw new Error('No key pair initialized');
 
   const pubKeyHex = bytesToHex(pubKey);
+  const localWallet = deriveAddress(pubKey);
   const windowMs = options?.windowMs ?? 60_000;
   const stopOnFirst = options?.stopOnFirst ?? false;
 
@@ -53,6 +54,7 @@ export async function startPeerDiscovery(
 
   console.log(TAG, 'startPeerDiscovery — advertising + scanning');
   console.log(TAG, 'startPeerDiscovery — pubKey prefix:', pubKeyHex.slice(0, 12));
+  console.log(TAG, 'startPeerDiscovery — local wallet:', localWallet);
   console.log(TAG, 'startPeerDiscovery — windowMs:', windowMs, 'stopOnFirst:', stopOnFirst);
 
   const pairingPacket: MeshPacket = {
