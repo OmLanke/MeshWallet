@@ -41,7 +41,10 @@
         "NSCameraUsageDescription": "Allow MeshWallet to access the camera to scan QR wallet addresses.",
         "NSBluetoothAlwaysUsageDescription": "Allow MeshWallet to use Bluetooth to communicate with nearby wallets.",
         "NSBluetoothPeripheralUsageDescription": "Allow MeshWallet to use Bluetooth for mesh networking.",
-        "UIBackgroundModes": ["bluetooth-central", "bluetooth-peripheral"]
+        "UIBackgroundModes": [
+          "bluetooth-central",
+          "bluetooth-peripheral"
+        ]
       }
     },
     "android": {
@@ -59,13 +62,14 @@
         "android.permission.BLUETOOTH_SCAN",
         "android.permission.BLUETOOTH_ADVERTISE",
         "android.permission.ACCESS_FINE_LOCATION",
-        "android.permission.CAMERA"
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO"
       ]
     },
     "extra": {
       "router": {},
       "eas": {
-        "projectId": "5930a2fc-f7fe-4086-af61-d82ba094c713"
+        "projectId": "73d817b5-66f6-4bfc-addd-48a27c112ea9"
       }
     }
   }
