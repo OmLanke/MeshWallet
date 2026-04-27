@@ -8,7 +8,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Colors } from '../src/constants/colors';
 import { PulsingDot } from '../src/components/PulsingDot';
 import { useWalletStore } from '../src/store/walletStore';
-import { startManualPairing, stopPairingMode } from '../src/ble/PairingService';
+import { startPeerDiscovery, stopPairingMode } from '../src/ble/PairingService';
 
 const PLACEHOLDER_ADDRESS = '0x0000000000000000000000000000000000000000';
 
@@ -30,13 +30,16 @@ export default function ReceiveScreen() {
     }
     activeRef.current = true;
     console.log('[ReceiveScreen] BLE RECEIVE enabled — starting BLE scan');
-    startManualPairing((deviceId, walletAddress) => {
+    startPeerDiscovery((deviceId, walletAddress) => {
       if (!activeRef.current) return;
       const display = walletAddress ?? deviceId;
       console.log('[ReceiveScreen] Sender found via BLE:', deviceId, 'wallet:', walletAddress);
       setPeerFound(display);
+    }, {
+      windowMs: 120_000,
+      stopOnFirst: false,
     }).catch((err) => {
-      console.warn('[ReceiveScreen] startManualPairing error:', err?.message ?? err);
+      console.warn('[ReceiveScreen] startPeerDiscovery error:', err?.message ?? err);
     });
   }, [bleActive]);
 
@@ -126,7 +129,7 @@ export default function ReceiveScreen() {
               <View style={styles.listeningLeft}>
                 <PulsingDot color={peerFound ? Colors.primary : Colors.secondary} size={10} />
                 <Text style={[styles.listeningText, peerFound ? { color: Colors.primary } : {}]}>
-                  {peerFound ? `SENDER FOUND: ${peerFound.slice(0, 8)}…` : 'SCANNING FOR BLE SENDER'}
+                  {peerFound ? `${peerFound.slice(0, 10)}... IS TRYING TO SEND` : 'SCANNING FOR BLE SENDERS'}
                 </Text>
               </View>
               <MaterialCommunityIcons name="access-point" size={16} color={peerFound ? Colors.primary : Colors.secondary} />

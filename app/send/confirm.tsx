@@ -23,7 +23,13 @@ import { broadcastTransactionDirect, waitForConfirmation } from '../../src/gatew
 export default function ConfirmScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { amount, recipient } = useLocalSearchParams<{ amount: string; recipient: string }>();
+  const { amount, recipient, recipientPeerId, recipientWallet, sendMode } = useLocalSearchParams<{
+    amount: string;
+    recipient: string;
+    recipientPeerId?: string;
+    recipientWallet?: string;
+    sendMode?: 'manual' | 'qr' | 'ble';
+  }>();
   const { address, publicKey } = useWalletStore();
   const { addToRelayBuffer } = useMeshStore();
   const [sending, setSending] = useState(false);
@@ -31,6 +37,8 @@ export default function ConfirmScreen() {
 
   const eth = parseFloat(amount || '0');
   const recipientAddr = recipient || '';
+  const peerId = recipientPeerId || '';
+  const isBleFlow = sendMode === 'ble';
 
   // Check connectivity once on mount so the UI shows the expected relay method
   useEffect(() => {
@@ -110,7 +118,7 @@ export default function ConfirmScreen() {
           packetId: txId.slice(0, 16),
           ttl: 12,
           senderPubKey: publicKey,
-          recipientPubKey: '',
+          recipientPubKey: peerId,
           encryptedPayload: encrypted,
           relayChain: [],
           createdAt: Date.now(),
@@ -153,7 +161,7 @@ export default function ConfirmScreen() {
           <View style={styles.bannerAccent} />
           <View style={styles.bannerContent}>
             <PulsingDot color={Colors.primaryContainer} size={10} />
-            <Text style={styles.bannerText}>PEER HANDSHAKE COMPLETE</Text>
+            <Text style={styles.bannerText}>{isBleFlow ? 'PEER SELECTED FOR BLE TRANSFER' : 'RECIPIENT READY'}</Text>
           </View>
         </View>
 
@@ -170,7 +178,7 @@ export default function ConfirmScreen() {
           <View style={styles.recipientRow}>
             <View>
               <Text style={styles.detailLabel}>RECIPIENT</Text>
-              <Text style={styles.recipientAddr}>{shortAddr(recipientAddr)}</Text>
+              <Text style={styles.recipientAddr}>{shortAddr(recipientWallet || recipientAddr)}</Text>
             </View>
             <Ionicons name="shield-checkmark-outline" size={18} color="rgba(185,202,197,0.3)" />
           </View>
@@ -202,6 +210,12 @@ export default function ConfirmScreen() {
               <Text style={styles.detailLabel}>FROM</Text>
               <Text style={styles.detailValue}>{address ? shortAddr(address) : '—'}</Text>
             </View>
+            {peerId ? (
+              <View style={styles.detailRow}>
+                <Text style={styles.detailLabel}>BLE PEER</Text>
+                <Text style={styles.detailValue}>{shortAddr(peerId)}</Text>
+              </View>
+            ) : null}
           </View>
         </View>
       </ScrollView>

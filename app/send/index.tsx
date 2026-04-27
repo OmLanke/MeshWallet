@@ -203,7 +203,7 @@ export default function SendAmountScreen() {
           <MaterialCommunityIcons name="bluetooth-transfer" size={32} color={Colors.primary} style={{ marginBottom: 8 }} />
           <Text style={styles.modeHintText}>Both devices must be nearby</Text>
           <Text style={[styles.modeHintText, { color: Colors.primary }]}>Receiver: enable BLE on Receive screen</Text>
-          <Text style={styles.modeHintSub}>Then tap FIND PEER — auto-pairs via BLE</Text>
+          <Text style={styles.modeHintSub}>Then tap FIND PEER and choose a discovered receiver</Text>
         </View>
       )}
 

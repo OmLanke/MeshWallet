@@ -16,28 +16,44 @@ const TAG = `[PairingService/${PLATFORM}]`;
 
 type PeerFoundCallback = (deviceId: string, walletAddress: string | null) => void;
 
+interface DiscoveryOptions {
+  windowMs?: number;
+  stopOnFirst?: boolean;
+}
+
 let pairingScanTimer: ReturnType<typeof setTimeout> | null = null;
+let discoveredPeerIds = new Set<string>();
 
 export function stopPairingMode(): void {
   if (pairingScanTimer) {
     clearTimeout(pairingScanTimer);
     pairingScanTimer = null;
   }
+  discoveredPeerIds.clear();
   stopScanning();
   stopAdvertising();
 }
 
-export async function startManualPairing(onPeerFound: PeerFoundCallback): Promise<void> {
+export async function startPeerDiscovery(
+  onPeerFound: PeerFoundCallback,
+  options?: DiscoveryOptions,
+): Promise<void> {
   const pubKey = await getPublicKey();
   if (!pubKey) throw new Error('No key pair initialized');
 
   const pubKeyHex = bytesToHex(pubKey);
+  const windowMs = options?.windowMs ?? 60_000;
+  const stopOnFirst = options?.stopOnFirst ?? false;
+
+  // Ensure old listeners / timers are gone before creating a new discovery session.
+  stopPairingMode();
 
   initMeshIdentity(pubKeyHex);
-  console.log(TAG, 'startManualPairing — advertising + scanning immediately');
-  console.log(TAG, 'startManualPairing — pubKey prefix:', pubKeyHex.slice(0, 12));
+  discoveredPeerIds = new Set<string>();
 
-  if (pairingScanTimer) clearTimeout(pairingScanTimer);
+  console.log(TAG, 'startPeerDiscovery — advertising + scanning');
+  console.log(TAG, 'startPeerDiscovery — pubKey prefix:', pubKeyHex.slice(0, 12));
+  console.log(TAG, 'startPeerDiscovery — windowMs:', windowMs, 'stopOnFirst:', stopOnFirst);
 
   const pairingPacket: MeshPacket = {
     packetId: `pair-${Date.now()}-${pubKeyHex.slice(0, 8)}`,
@@ -48,28 +64,34 @@ export async function startManualPairing(onPeerFound: PeerFoundCallback): Promis
     relayChain: [],
     createdAt: Date.now(),
   };
-  console.log(TAG, 'Manual pairing packet id:', pairingPacket.packetId);
 
-  // Fire advertising in the background — do NOT await it so scanning starts immediately.
-  // On iOS, startAdvertising awaits waitForPoweredOn() internally which can take several
-  // seconds; blocking here would prevent scanForPeers from running at all.
+  // Do not await advertising so peer scan can start immediately.
   startAdvertising(pairingPacket, () => {}).catch((err: any) => {
-    console.warn(TAG, 'startManualPairing — advertising error (non-fatal):', err?.message ?? err);
+    console.warn(TAG, 'startPeerDiscovery — advertising error (non-fatal):', err?.message ?? err);
   });
 
-  const windowMs = 60_000; // 60 s window for manual mode
-  console.log(TAG, 'startManualPairing — scan window', windowMs, 'ms, scanning for UUID...');
   pairingScanTimer = setTimeout(() => {
-    console.warn(TAG, 'Manual scan window EXPIRED — no peer found within', windowMs, 'ms');
-    stopScanning();
-    stopAdvertising();
+    console.warn(TAG, 'Discovery window EXPIRED — no new peers within', windowMs, 'ms');
+    stopPairingMode();
   }, windowMs);
 
   scanForPeers((deviceId, walletAddress) => {
-    console.log(TAG, 'PEER FOUND (manual) — id:', deviceId, 'wallet:', walletAddress);
-    if (pairingScanTimer) clearTimeout(pairingScanTimer);
-    stopScanning();
-    stopAdvertising();
+    if (discoveredPeerIds.has(deviceId)) return;
+    discoveredPeerIds.add(deviceId);
+
+    console.log(TAG, 'PEER FOUND (discovery) — id:', deviceId, 'wallet:', walletAddress);
     onPeerFound(deviceId, walletAddress);
+
+    if (!stopOnFirst) return;
+
+    if (pairingScanTimer) {
+      clearTimeout(pairingScanTimer);
+      pairingScanTimer = null;
+    }
+    stopPairingMode();
   });
+}
+
+export async function startManualPairing(onPeerFound: PeerFoundCallback): Promise<void> {
+  await startPeerDiscovery(onPeerFound, { windowMs: 60_000, stopOnFirst: true });
 }
