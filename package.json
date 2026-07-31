@@ -24,7 +24,7 @@
     "@walletconnect/modal-react-native": "^1.1.0",
     "@walletconnect/react-native-compat": "^2.23.9",
     "ethers": "^6.16.0",
-    "expo": "^54.0.0",
+    "expo": "^57.0.9",
     "expo-background-fetch": "~14.0.9",
     "expo-blur": "~15.0.8",
     "expo-camera": "~17.0.10",
